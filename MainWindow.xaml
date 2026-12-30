@@ -214,7 +214,7 @@
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="v1.1.0 · WINDOWS 10" Style="{StaticResource MonoLabel}" FontSize="9" Margin="2,12,0,0" />
+                            <TextBlock Text="v2.0.0 · ZAPRET 2 · WINDOWS 10" Style="{StaticResource MonoLabel}" FontSize="9" Margin="2,12,0,0" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -412,7 +412,7 @@
                                 <ListBox ItemsSource="{Binding ProfilesView}" Style="{StaticResource PlainListBox}" Margin="0,16,0,0">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Style="{StaticResource Card}" Padding="16">
+                                            <Border Style="{StaticResource Card}" Padding="16" ToolTip="{Binding Tooltip}">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
@@ -442,20 +442,46 @@
                                                                 <TextBlock Text="ВЫБРАНА" FontFamily="{StaticResource MonoFont}" FontSize="9"
                                                                            Foreground="{StaticResource CyanBrush}" />
                                                             </Border>
+                                                            <Border Background="#2239D98A" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
+                                                                    Visibility="{Binding HasRating, Converter={StaticResource BoolToVis}}"
+                                                                    ToolTip="{Binding RatingDetail}">
+                                                                <TextBlock Text="{Binding RatingText, StringFormat=ОЦЕНКА {0}}"
+                                                                           FontFamily="{StaticResource MonoFont}" FontSize="9"
+                                                                           Foreground="{StaticResource SuccessBrush}" />
+                                                            </Border>
+                                                            <Border Background="#22F2D06B" CornerRadius="4" Padding="6,2" Margin="6,0,0,0"
+                                                                    Visibility="{Binding IsTopRated, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="★ ЛУЧШАЯ" FontFamily="{StaticResource MonoFont}" FontSize="9"
+                                                                           Foreground="{StaticResource YellowBrush}" />
+                                                            </Border>
                                                         </StackPanel>
                                                         <TextBlock Text="{Binding DesyncSummary}" Style="{StaticResource MonoValue}"
-                                                                   Foreground="{StaticResource CyanBrush}" Margin="0,8,0,0" />
-                                                        <TextBlock Text="{Binding PortsSummary}" Style="{StaticResource SmallText}" Margin="0,4,0,0" />
+                                                                   Foreground="{StaticResource CyanBrush}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding PortsSummary}" Style="{StaticResource SmallText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding InstancesSummary}" Style="{StaticResource SmallText}"
+                                                                   Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                                   Visibility="{Binding HasInstances, Converter={StaticResource BoolToVis}}" />
                                                     </StackPanel>
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                                                        <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource IconButton}"
-                                                                Click="ToggleFavorite_Click" Tag="{Binding}" ToolTip="В избранное"
-                                                                Margin="0,0,8,0" />
-                                                        <Button Content="ВЫБРАТЬ" Style="{StaticResource GhostButton}" Click="SelectProfile_Click"
-                                                                Tag="{Binding}" IsEnabled="{Binding DataContext.CanApplyProfile, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                                        <Button Content="ЗАПУСТИТЬ" Style="{StaticResource PrimaryButton}" Click="StartProfile_Click"
-                                                                Tag="{Binding}" Margin="8,0,0,0" Padding="14,8"
-                                                                IsEnabled="{Binding DataContext.CanStartProfile, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                            <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource IconButton}"
+                                                                    Click="ToggleFavorite_Click" Tag="{Binding}" ToolTip="В избранное"
+                                                                    Margin="0,0,8,0" />
+                                                            <Button Content="ВЫБРАТЬ" Style="{StaticResource GhostButton}" Click="SelectProfile_Click"
+                                                                    Tag="{Binding}" IsEnabled="{Binding DataContext.CanApplyProfile, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                            <Button Content="ЗАПУСТИТЬ" Style="{StaticResource PrimaryButton}" Click="StartProfile_Click"
+                                                                    Tag="{Binding}" Margin="8,0,0,0" Padding="14,8"
+                                                                    IsEnabled="{Binding DataContext.CanStartProfile, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                                        </StackPanel>
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                                            <Button Content="РЕДАКТИРОВАТЬ" Style="{StaticResource GhostButton}" Click="EditProfile_Click"
+                                                                    Tag="{Binding}" Padding="10,5" FontSize="10"
+                                                                    ToolTip="Открыть визуальный редактор Lua-профиля" />
+                                                            <Button Content="ЗАМЕРИТЬ" Style="{StaticResource GhostButton}" Click="RateProfile_Click"
+                                                                    Tag="{Binding}" Padding="10,5" FontSize="10" Margin="6,0,0,0"
+                                                                    ToolTip="Запустить профиль, замерить скорость и записать оценку"
+                                                                    IsEnabled="{Binding DataContext.IsBusy, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBool}}" />
+                                                        </StackPanel>
                                                     </StackPanel>
                                                 </Grid>
                                             </Border>
@@ -543,7 +569,7 @@
                                 <Border Style="{StaticResource Card}" Margin="0,8,0,0">
                                     <StackPanel>
                                         <Grid>
-                                            <TextBlock Text="ПРОЦЕСС WINWS" Style="{StaticResource MonoLabel}" />
+                                            <TextBlock Text="ПРОЦЕСС ОБХОДА (WINWS2 / WINWS)" Style="{StaticResource MonoLabel}" />
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button Content="ДЕТАЛИ" Style="{StaticResource GhostButton}"
                                                         Padding="10,5" FontSize="10" Click="LoadProcessDetails_Click" />
@@ -787,7 +813,7 @@
                                             <TextBlock Text="ПРАВА" Style="{StaticResource MonoLabel}" />
                                             <TextBlock Text="{Binding ElevationText}" Style="{StaticResource H3}" Margin="0,4,0,0"
                                                        Foreground="{Binding ElevationBrush}" />
-                                            <TextBlock Text="Нужны для запуска winws."
+                                            <TextBlock Text="Нужны для запуска winws2.exe (или winws.exe для zapret 1)."
                                                        Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
                                             <Button Content="ПЕРЕЗАПУСТИТЬ ОТ АДМИНИСТРАТОРА" Style="{StaticResource GhostButton}"
                                                     Click="RelaunchAdmin_Click" Margin="0,10,0,0"
@@ -825,7 +851,76 @@
                                         <CheckBox x:Name="ScheduledTestsCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
                                                   Click="ScheduledTestsCheck_Click"
                                                   Content="Ночные замеры скорости: 20:00, 22:00, 00:00" />
+                                        <CheckBox x:Name="RestartOnChangeCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
+                                                  Click="RestartOnChangeCheck_Click"
+                                                  Content="Перезапускать обход при запуске другой стратегии"
+                                                  ToolTip="Кнопка «ЗАПУСТИТЬ» на карточке стратегии останавливает текущий обход и запускает выбранный профиль" />
                                         <TextBlock Text="Выход не останавливает обход." Style="{StaticResource SmallText}" Margin="0,8,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
+                                        Visibility="{Binding IsZapret2, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock Text="YOUTUBE WS (ZAPRET 2)" Style="{StaticResource MonoLabel}" />
+                                            <TextBlock Text="{Binding YoutubeWsModeText}" Style="{StaticResource MonoValue}"
+                                                       HorizontalAlignment="Right" Foreground="{StaticResource CyanBrush}" />
+                                        </Grid>
+                                        <TextBlock Text="Режим записывается в utils\youtube_ws.enabled. Работает для профилей, где используется %YoutubeWSProfile%."
+                                                   Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        <WrapPanel Margin="0,10,0,0">
+                                            <CheckBox x:Name="YoutubeWsDisabled" Style="{StaticResource CheckBoxStyle}" Tag="disabled"
+                                                      Content="Выключен" Click="YoutubeWsMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="YoutubeWsDisorder" Style="{StaticResource CheckBoxStyle}" Tag="ws-disorder"
+                                                      Content="ws-disorder" Click="YoutubeWsMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="YoutubeWsFake" Style="{StaticResource CheckBoxStyle}" Tag="ws-fake"
+                                                      Content="ws-fake" Click="YoutubeWsMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="YoutubeWsDisorder2" Style="{StaticResource CheckBoxStyle}" Tag="ws-disorder2"
+                                                      Content="ws-disorder2" Click="YoutubeWsMode_Click" Margin="0,0,18,8" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
+                                        Visibility="{Binding IsZapret2, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock Text="GAME FILTER (ZAPRET 2)" Style="{StaticResource MonoLabel}" />
+                                            <TextBlock Text="{Binding GameFilterModeText}" Style="{StaticResource MonoValue}"
+                                                       HorizontalAlignment="Right" Foreground="{StaticResource CyanBrush}" />
+                                        </Grid>
+                                        <TextBlock Text="Режим записывается в utils\game_filter.enabled. Выключенный фильтр подставляет порт 12."
+                                                   Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        <WrapPanel Margin="0,10,0,0">
+                                            <CheckBox x:Name="GameFilterDisabled" Style="{StaticResource CheckBoxStyle}" Tag="disabled"
+                                                      Content="Выключен" Click="GameFilterMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="GameFilterTcp" Style="{StaticResource CheckBoxStyle}" Tag="tcp"
+                                                      Content="TCP" Click="GameFilterMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="GameFilterUdp" Style="{StaticResource CheckBoxStyle}" Tag="udp"
+                                                      Content="UDP" Click="GameFilterMode_Click" Margin="0,0,18,8" />
+                                            <CheckBox x:Name="GameFilterAll" Style="{StaticResource CheckBoxStyle}" Tag="all"
+                                                      Content="TCP + UDP" Click="GameFilterMode_Click" Margin="0,0,18,8" />
+                                        </WrapPanel>
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <TextBlock Text="TCP ДИАПАЗОН" Style="{StaticResource MonoLabel}" FontSize="9" />
+                                                <TextBox x:Name="GameFilterTcpBox" Style="{StaticResource MonoInputBox}" Margin="0,4,8,0"
+                                                         ToolTip="Например: 1024-65535 или 27015,27036-27037" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="UDP ДИАПАЗОН" Style="{StaticResource MonoLabel}" FontSize="9" />
+                                                <TextBox x:Name="GameFilterUdpBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                                         ToolTip="Например: 1024-65535 или 27015,27036-27037" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="ПРИМЕНИТЬ" Style="{StaticResource PrimaryButton}"
+                                                    Click="ApplyGameFilter_Click" Margin="8,17,0,0" Padding="14,8" />
+                                        </Grid>
                                     </StackPanel>
                                 </Border>
 

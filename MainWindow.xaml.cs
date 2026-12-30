@@ -48,6 +48,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ICollectionView _profilesView;
     private readonly ICollectionView _logView;
     private readonly BackupService _backup = new();
+    private readonly StrategyRatingService _ratingService = new();
     private readonly DispatcherTimer _autoLockTimer;
 
     private Forms.NotifyIcon? _tray;
@@ -131,6 +132,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         NotificationsCheck.IsChecked = _config.NotificationsEnabled;
         ScheduledTestsCheck.IsChecked = _config.ScheduledSpeedTests;
         PortableCheck.IsChecked = ConfigService.PortableMode;
+        RestartOnChangeCheck.IsChecked = _config.RestartBypassOnProfileChange;
+        LoadFeatureSwitches();
 
         _loading = false;
         RefreshStatus();
@@ -187,6 +190,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string _gameFilterText = "выключен";
     public string GameFilterText { get => _gameFilterText; private set => Set(ref _gameFilterText, value); }
 
+    private bool _youtubeWsEnabled;
+    public bool YoutubeWsEnabled { get => _youtubeWsEnabled; private set => Set(ref _youtubeWsEnabled, value); }
+
+    private string _youtubeWsModeText = "ВЫКЛЮЧЕН";
+    public string YoutubeWsModeText { get => _youtubeWsModeText; private set => Set(ref _youtubeWsModeText, value); }
+
+    private bool _gameFilterEnabled;
+    public bool GameFilterEnabled { get => _gameFilterEnabled; private set => Set(ref _gameFilterEnabled, value); }
+
+    private string _gameFilterModeText = "ВЫКЛЮЧЕН";
+    public string GameFilterModeText { get => _gameFilterModeText; private set => Set(ref _gameFilterModeText, value); }
+
     private string _winDivertStatus = "—";
     public string WinDivertStatus { get => _winDivertStatus; private set => Set(ref _winDivertStatus, value); }
 
@@ -220,7 +235,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private Brush _zapretPathStatusBrush = MutedBrush;
     public Brush ZapretPathStatusBrush { get => _zapretPathStatusBrush; private set => Set(ref _zapretPathStatusBrush, value); }
 
-    private string _appVersion = "v1.1.0";
+    private string _appVersion = "v2.0.0";
     public string AppVersion { get => _appVersion; private set => Set(ref _appVersion, value); }
 
     private string _siteCheckSummary = "";
@@ -285,6 +300,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public bool IsElevated { get => _isElevated; private set => Set(ref _isElevated, value); }
 
     public bool IsControlLocked => !_controlUnlocked;
+    public bool IsZapret2 => _env.IsZapret2;
 
     public StrategyProfile? SelectedProfile
     {
@@ -621,18 +637,19 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     // ===================== STATUS =====================
     private void RefreshStatus()
     {
-        var info = _winws.GetRunningInfo();
+        var info = _winws.GetRunningInfo(_env);
         var running = info.IsRunning;
         var previousRunning = _lastRunningState;
+        var processExe = _env.WinwsProcessName + ".exe";
 
         if (previousRunning != running)
         {
             _lastRunningState = running;
             AppLog.Info(running
                 ? (info.ManagedPid is null
-                    ? "Обнаружен внешний процесс winws.exe."
-                    : "winws.exe запущен.")
-                : "winws.exe не запущен.");
+                    ? $"Обнаружен внешний процесс {processExe}."
+                    : $"{processExe} запущен.")
+                : $"{processExe} не запущен.");
         }
 
         IsBypassRunning = running;
@@ -729,7 +746,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             _statusEvents.RemoveAt(_statusEvents.Count - 1);
 
         if (!running)
-            ProcessDetailsText = "winws.exe не запущен.";
+            ProcessDetailsText = $"{_env.WinwsProcessName}.exe не запущен.";
         else if (previousRunning != true)
             ProcessDetailsText = "нажми «ДЕТАЛИ»";
 
@@ -744,7 +761,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             Notify(
                 "Обход остановлен",
-                "winws.exe больше не запущен.",
+                $"{_env.WinwsProcessName}.exe больше не запущен.",
                 Forms.ToolTipIcon.Warning);
         }
     }
@@ -753,7 +770,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         CanToggle = !IsBusy && (!IsBypassRunning || _controlUnlocked);
         CanApplyProfile = !IsBusy;
-        CanStartProfile = !IsBusy && !IsBypassRunning;
+        CanStartProfile = !IsBusy && (!IsBypassRunning || _config.RestartBypassOnProfileChange);
     }
 
     private void UpdateTray(bool running, string pids)
@@ -855,8 +872,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ElevationText = IsElevated ? "АДМИНИСТРАТОР" : "БЕЗ ПРАВ АДМИНИСТРАТОРА";
         ElevationBrush = IsElevated ? SuccessBrush : YellowBrush;
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
-        AppVersion = $"v{version} · Windows 10";
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.0.0";
+        var generation = _env.IsZapret2 ? "ZAPRET 2" : "ZAPRET 1";
+        AppVersion = $"v{version} · {generation} · Windows 10";
     }
 
     private void UpdateControlState()
@@ -880,6 +898,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
             _profiles.Add(profile);
         }
+
+        ApplyRatings();
 
         ProfilesCountText = $"{_profiles.Count} профилей";
         KnownGoodCountText = $"рабочих: {_profiles.Count(p => p.IsKnownGood)}";
@@ -949,12 +969,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (_env.IsValid)
         {
-            ZapretPathStatus = "Папка найдена";
+            ZapretPathStatus = _env.IsZapret2
+                ? "Папка найдена · zapret 2 (winws2.exe)"
+                : "Папка найдена · zapret 1 (winws.exe)";
             ZapretPathStatusBrush = SuccessBrush;
         }
         else
         {
-            ZapretPathStatus = @"Нет bin\winws.exe";
+            ZapretPathStatus = @"Нет bin\winws2.exe или bin\winws.exe";
             ZapretPathStatusBrush = DangerBrush;
         }
     }
@@ -973,17 +995,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 return;
             }
 
-            var info = _winws.GetRunningInfo();
+            var info = _winws.GetRunningInfo(_env);
             if (info.Pids.Length == 0)
             {
                 RefreshStatus();
                 return;
             }
 
+            var processExe = _env.WinwsProcessName + ".exe";
             var pid = info.ManagedPid ?? info.Pids[0];
             var question = info.ManagedPid is not null
                 ? "Остановить обход?"
-                : $"Остановить внешний процесс winws.exe (PID {pid})?\n\nЭто прервёт текущий обход.";
+                : $"Остановить внешний процесс {processExe} (PID {pid})?\n\nЭто прервёт текущий обход.";
 
             if (MessageBox.Show(question, "ZAPRET//CTRL", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
@@ -1035,16 +1058,77 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async Task StartProfileAsync(StrategyProfile profile)
     {
-        SelectedProfile = profile;
+        if (IsBusy)
+            return;
 
-        if (IsBypassRunning)
+        if (!IsElevated)
         {
-            MessageBox.Show("Обход уже запущен. Сначала останови текущий процесс, затем запусти новый.",
-                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
+            AskRelaunch();
             return;
         }
 
-        await ToggleBypassAsync();
+        SelectedProfile = profile;
+        var wasRunning = IsBypassRunning;
+
+        if (wasRunning)
+        {
+            if (!_config.RestartBypassOnProfileChange)
+            {
+                MessageBox.Show("Обход уже запущен. Сначала останови текущий процесс, затем запусти новый.",
+                    "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (!_controlUnlocked)
+            {
+                ShowLockedMessage();
+                return;
+            }
+        }
+
+        IsBusy = true;
+        try
+        {
+            if (wasRunning)
+            {
+                var stopResult = await StopCurrentBypassAsync();
+                if (!stopResult.Success)
+                {
+                    MessageBox.Show(stopResult.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                AppLog.Info($"Перезапуск обхода на стратегию «{profile.Name}».");
+            }
+
+            var result = await _winws.StartAsync(_env, profile);
+            AppLog.Write(result.Message, result.Success ? LogLevel.Success : LogLevel.Error);
+            if (result.Success)
+                _managedProfileName = profile.Name;
+            else
+                MessageBox.Show(result.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+            RefreshStatus();
+        }
+    }
+
+    private async Task<OperationResult> StopCurrentBypassAsync()
+    {
+        var info = _winws.GetRunningInfo(_env);
+        if (!info.IsRunning)
+            return OperationResult.Ok("Процесс уже остановлен.");
+
+        var pid = info.ManagedPid ?? info.Pids[0];
+        var result = info.ManagedPid is not null
+            ? await _winws.StopManagedAsync()
+            : await _winws.StopExternalAsync(pid);
+
+        _managedProfileName = null;
+        AppLog.Write(result.Message, result.Success ? LogLevel.Success : LogLevel.Error);
+        return result;
     }
 
     private void ShowLockedMessage()
@@ -1408,7 +1492,31 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return true;
 
         return profile.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-               profile.DesyncSummary.Contains(query, StringComparison.OrdinalIgnoreCase);
+               profile.DesyncSummary.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               profile.PortsSummary.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               profile.Instances.Any(i =>
+                   i.DisplayText.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                   i.Summary.Contains(query, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ApplyRatings()
+    {
+        var best = _ratingService.LoadBestScores();
+        var topScore = best.Count > 0 ? best.Values.Max() : 0;
+
+        foreach (var profile in _profiles)
+        {
+            if (best.TryGetValue(profile.Name, out var score))
+            {
+                profile.RatingScore = score;
+                profile.IsTopRated = best.Count > 0 && score >= topScore && topScore > 0;
+            }
+            else
+            {
+                profile.RatingScore = null;
+                profile.IsTopRated = false;
+            }
+        }
     }
 
     private void RunDiagnostics_Click(object sender, RoutedEventArgs e) => RunDiagnosticsAsync();
@@ -1575,7 +1683,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         using var dialog = new Forms.FolderBrowserDialog
         {
-            Description = "Выбери папку zapret (в ней должна быть папка bin с winws.exe)",
+            Description = "Выбери папку zapret (в ней должна быть папка bin с winws2.exe)",
             SelectedPath = _env.IsValid ? _env.RootPath : Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             UseDescriptionForTitle = true
         };
@@ -1603,7 +1711,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var env = new ZapretEnvironment(path);
         if (!env.IsValid)
         {
-            MessageBox.Show(@"В этой папке нет bin\winws.exe или bin\WinDivert64.sys. Проверь путь.",
+            MessageBox.Show(@"В этой папке нет bin\winws2.exe (или bin\winws.exe) либо bin\WinDivert64.sys. Проверь путь.",
                 "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
@@ -1615,6 +1723,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         LoadProfiles();
         LoadLists();
         UpdatePathStatus();
+        LoadFeatureSwitches();
+        OnPropertyChanged(nameof(IsZapret2));
         RefreshStatus();
 
         AppLog.Success("Путь к zapret обновлён: " + env.RootPath);
@@ -1639,7 +1749,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         var result = MessageBox.Show(
             "Разблокировать управление процессами?\n\n" +
-            "Это позволит приложению останавливать winws.exe. Если обход сейчас запущен, " +
+            "Это позволит приложению останавливать процесс обхода (winws2.exe). Если обход сейчас запущен, " +
             "кнопка «Остановить» сможет прервать его.\n\n" +
             "Разблокировка действует только до закрытия приложения.",
             "ZAPRET//CTRL",
@@ -1717,6 +1827,341 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         _config.MinimizeToTray = TrayCheck.IsChecked == true;
         ConfigService.Save(_config);
+    }
+
+    private void RestartOnChangeCheck_Click(object sender, RoutedEventArgs e)
+    {
+        _config.RestartBypassOnProfileChange = RestartOnChangeCheck.IsChecked == true;
+        ConfigService.Save(_config);
+        UpdateCanExecute();
+    }
+
+    // ===================== FEATURE SWITCHES (ZAPRET 2) =====================
+    private void LoadFeatureSwitches()
+    {
+        var wsMode = _env.YoutubeWsMode;
+        SetExclusive(new[] { YoutubeWsDisabled, YoutubeWsDisorder, YoutubeWsFake, YoutubeWsDisorder2 }, wsMode);
+
+        var gameFilter = _env.GameFilterSettings;
+        SetExclusive(new[] { GameFilterDisabled, GameFilterTcp, GameFilterUdp, GameFilterAll },
+            gameFilter.Mode.ToString().ToLowerInvariant());
+        GameFilterTcpBox.Text = gameFilter.TcpRange;
+        GameFilterUdpBox.Text = gameFilter.UdpRange;
+
+        YoutubeWsEnabled = !wsMode.Equals("disabled", StringComparison.OrdinalIgnoreCase);
+        YoutubeWsModeText = YoutubeWsEnabled ? wsMode.ToUpperInvariant() : "ВЫКЛЮЧЕН";
+        GameFilterEnabled = gameFilter.Mode != GameFilterMode.Disabled;
+        GameFilterModeText = _env.GameFilterDescription.ToUpperInvariant();
+    }
+
+    private static void SetExclusive(IEnumerable<CheckBox> boxes, string current)
+    {
+        foreach (var box in boxes)
+        {
+            var tag = box.Tag as string ?? "";
+            box.IsChecked = tag.Equals(current, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private async void YoutubeWsMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string mode })
+            return;
+
+        if (!_env.IsValid)
+        {
+            MessageBox.Show("Папка zapret не найдена. Проверь путь в настройках.",
+                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            LoadFeatureSwitches();
+            return;
+        }
+
+        var result = _env.SaveYoutubeWsMode(mode);
+        AppLog.Write(result.Message + (result.Success ? $" Режим: {mode}." : ""),
+            result.Success ? LogLevel.Success : LogLevel.Error);
+
+        if (!result.Success)
+        {
+            MessageBox.Show(result.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            LoadFeatureSwitches();
+            return;
+        }
+
+        LoadFeatureSwitches();
+        await OfferRestartAsync($"YouTube WS: {mode}");
+    }
+
+    private void GameFilterMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string mode })
+            return;
+
+        SaveGameFilter(mode);
+    }
+
+    private async void ApplyGameFilter_Click(object sender, RoutedEventArgs e)
+    {
+        var mode = GameFilterAll.IsChecked == true ? "all"
+            : GameFilterTcp.IsChecked == true ? "tcp"
+            : GameFilterUdp.IsChecked == true ? "udp"
+            : "disabled";
+
+        if (SaveGameFilter(mode))
+            await OfferRestartAsync($"Game Filter: {mode}");
+    }
+
+    private bool SaveGameFilter(string mode)
+    {
+        if (!_env.IsValid)
+        {
+            MessageBox.Show("Папка zapret не найдена. Проверь путь в настройках.",
+                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
+        var settings = new GameFilterSettings
+        {
+            Mode = mode switch
+            {
+                "all" => GameFilterMode.All,
+                "tcp" => GameFilterMode.Tcp,
+                "udp" => GameFilterMode.Udp,
+                _ => GameFilterMode.Disabled
+            },
+            TcpRange = GameFilterTcpBox.Text.Trim(),
+            UdpRange = GameFilterUdpBox.Text.Trim()
+        };
+
+        var result = _env.SaveGameFilter(settings);
+        AppLog.Write(result.Message, result.Success ? LogLevel.Success : LogLevel.Error);
+
+        if (!result.Success)
+        {
+            MessageBox.Show(result.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            LoadFeatureSwitches();
+            return false;
+        }
+
+        LoadFeatureSwitches();
+        RefreshStatus();
+        return true;
+    }
+
+    private async Task OfferRestartAsync(string reason)
+    {
+        RefreshStatus();
+
+        if (!IsBypassRunning)
+            return;
+
+        if (!IsElevated)
+        {
+            AppLog.Info($"{reason}: требуется перезапуск обхода, но нет прав администратора.");
+            return;
+        }
+
+        if (!_controlUnlocked)
+        {
+            MessageBox.Show($"{reason} сохранено. Чтобы применить, разблокируй управление и перезапусти обход.",
+                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var answer = MessageBox.Show($"{reason} сохранено.\n\nПерезапустить обход сейчас, чтобы применить настройку?",
+            "ZAPRET//CTRL", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+            return;
+
+        await RestartBypassWithSelectedProfileAsync();
+    }
+
+    private async Task RestartBypassWithSelectedProfileAsync()
+    {
+        var profile = SelectedProfile ?? FindProfile(_managedProfileName);
+        if (profile is null)
+        {
+            MessageBox.Show("Стратегия не выбрана.", "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var stop = await StopCurrentBypassAsync();
+            if (!stop.Success)
+            {
+                MessageBox.Show(stop.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var start = await _winws.StartAsync(_env, profile);
+            AppLog.Write(start.Message, start.Success ? LogLevel.Success : LogLevel.Error);
+            if (start.Success)
+                _managedProfileName = profile.Name;
+            else
+                MessageBox.Show(start.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            IsBusy = false;
+            RefreshStatus();
+        }
+    }
+
+    // ===================== STRATEGY EDITOR =====================
+    private async void EditProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: StrategyProfile profile })
+            return;
+
+        if (!_env.IsValid)
+        {
+            MessageBox.Show("Папка zapret не найдена. Проверь путь в настройках.",
+                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var editor = new StrategyEditorWindow(_env, profile)
+        {
+            Owner = this
+        };
+
+        var saved = editor.ShowDialog() == true;
+        if (!saved)
+            return;
+
+        AppLog.Success($"Стратегия «{profile.Name}» сохранена в {profile.FileName}.");
+
+        var current = profile.Name;
+        LoadProfiles();
+        var again = FindProfile(current);
+        if (again is not null)
+            SelectedProfile = again;
+
+        RefreshStatus();
+        await OfferRestartAsync($"Стратегия «{profile.Name}»");
+    }
+
+    // ===================== STRATEGY RATING =====================
+    private async void RateProfile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: StrategyProfile profile })
+            return;
+
+        await MeasureProfileAsync(profile);
+    }
+
+    private async Task MeasureProfileAsync(StrategyProfile profile)
+    {
+        if (IsBusy)
+            return;
+
+        if (!_env.IsValid)
+        {
+            MessageBox.Show("Папка zapret не найдена. Проверь путь в настройках.",
+                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!IsElevated)
+        {
+            AskRelaunch();
+            return;
+        }
+
+        if (IsBypassRunning && !_controlUnlocked)
+        {
+            ShowLockedMessage();
+            return;
+        }
+
+        var previousProfile = SelectedProfile;
+        var wasRunning = IsBypassRunning;
+
+        IsBusy = true;
+        SpeedHint = $"Замер стратегии «{profile.Name}»…";
+        AppLog.Info($"Замер стратегии «{profile.Name}» начат.");
+
+        try
+        {
+            if (wasRunning)
+            {
+                var stop = await StopCurrentBypassAsync();
+                if (!stop.Success)
+                {
+                    MessageBox.Show(stop.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+            }
+
+            SelectedProfile = profile;
+            _managedProfileName = null;
+
+            var start = await _winws.StartAsync(_env, profile);
+            AppLog.Write(start.Message, start.Success ? LogLevel.Success : LogLevel.Error);
+            if (!start.Success)
+            {
+                MessageBox.Show(start.Message, "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            _managedProfileName = profile.Name;
+            RefreshStatus();
+
+            await Task.Delay(2500);
+            var sample = await _diagnostics.MeasureSpeedAsync();
+
+            _speedHistory.Add(sample);
+            while (_speedHistory.Count > 64)
+                _speedHistory.RemoveAt(0);
+            DiagnosticsService.AppendSpeedSample(sample);
+            UpdateSpeedText();
+            DrawSpeedChart();
+
+            var score = StrategyRatingService.CalculateScore(sample.CloudflareMbps, sample.YouTubeMbps);
+            _ratingService.Append(new StrategyRating
+            {
+                Time = sample.Time,
+                Profile = profile.Name,
+                CloudflareMbps = sample.CloudflareMbps,
+                YouTubeMbps = sample.YouTubeMbps,
+                Score = score
+            });
+
+            profile.SetRating(score, sample.CloudflareMbps, sample.YouTubeMbps);
+            ApplyRatings();
+
+            SpeedHint = $"«{profile.Name}»: оценка {score:F1} · Cloudflare {sample.CloudflareMbps:F1} · YouTube {sample.YouTubeMbps:F1} Мбит/с";
+            AppLog.Success($"Стратегия «{profile.Name}»: оценка {score:F1} " +
+                           $"(Cloudflare {sample.CloudflareMbps:F1}, YouTube {sample.YouTubeMbps:F1} Мбит/с).");
+
+            var stopAfter = await StopCurrentBypassAsync();
+            if (!stopAfter.Success)
+                AppLog.Warn("Не удалось остановить процесс после замера: " + stopAfter.Message);
+            _managedProfileName = null;
+
+            if (wasRunning && previousProfile is not null)
+            {
+                SelectedProfile = previousProfile;
+                var restore = await _winws.StartAsync(_env, previousProfile);
+                AppLog.Write(restore.Message, restore.Success ? LogLevel.Success : LogLevel.Error);
+                if (restore.Success)
+                    _managedProfileName = previousProfile.Name;
+            }
+        }
+        catch (Exception ex)
+        {
+            SpeedHint = "Ошибка замера стратегии: " + ex.Message;
+            AppLog.Error("Ошибка замера стратегии: " + ex);
+        }
+        finally
+        {
+            IsBusy = false;
+            RefreshStatus();
+        }
     }
 
     private void OpenMonitor_Click(object sender, RoutedEventArgs e) => ShowMonitor();
@@ -1825,10 +2270,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void LoadProcessDetails_Click(object sender, RoutedEventArgs e)
     {
-        var info = _winws.GetRunningInfo();
+        var info = _winws.GetRunningInfo(_env);
         if (!info.IsRunning)
         {
-            ProcessDetailsText = "winws.exe не запущен.";
+            ProcessDetailsText = $"{_env.WinwsProcessName}.exe не запущен.";
             return;
         }
 
@@ -1841,7 +2286,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (!IsBypassRunning)
         {
-            MessageBox.Show("winws.exe не запущен.", "ZAPRET//CTRL",
+            MessageBox.Show($"{_env.WinwsProcessName}.exe не запущен.", "ZAPRET//CTRL",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

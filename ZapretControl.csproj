@@ -12,10 +12,10 @@
     <AssemblyName>ZapretControl</AssemblyName>
     <AssemblyTitle>ZAPRET//CTRL</AssemblyTitle>
     <RootNamespace>ZapretControl</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <Authors>Zapret Control</Authors>
     <Product>ZAPRET//CTRL</Product>
-    <Description>ZAPRET//CTRL 1.1 — cyberpunk control panel for zapret DPI bypass</Description>
+    <Description>ZAPRET//CTRL 2.0 — control panel for zapret 2 (winws2, Lua strategies)</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

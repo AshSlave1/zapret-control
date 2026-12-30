@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace ZapretControl.Core;
@@ -45,46 +46,32 @@ public sealed class WinwsController
         }
     }
 
-    public RunningInfo GetRunningInfo()
+    public RunningInfo GetRunningInfo(ZapretEnvironment? env = null)
     {
-        Process[] processes;
-        try
+        var names = new List<string> { "winws2", "winws" };
+        var processes = new List<Process>();
+        foreach (var name in names)
         {
-            processes = Process.GetProcessesByName("winws");
-        }
-        catch
-        {
-            processes = Array.Empty<Process>();
+            try { processes.AddRange(Process.GetProcessesByName(name)); }
+            catch { }
         }
 
         var pids = processes.Select(p => p.Id).OrderBy(id => id).ToArray();
         DateTime? startTime = null;
         var windowTitle = "";
 
-        if (processes.Length > 0)
+        if (processes.Count > 0)
         {
-            try
-            {
-                startTime = processes.Min(p => p.StartTime);
-            }
-            catch
-            {
-                // Нет прав на чтение StartTime — не критично.
-            }
+            try { startTime = processes.Min(p => p.StartTime); }
+            catch { }
 
             try
             {
-                // У winws.exe заголовок консоли обычно выглядит как
-                // «zapret: general (ALT)» — по нему можно определить
-                // стратегию внешнего процесса, ничего не трогая.
                 windowTitle = processes
                     .Select(p => p.MainWindowTitle)
                     .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? "";
             }
-            catch
-            {
-                // Заголовок может быть недоступен без прав — не критично.
-            }
+            catch { }
         }
 
         foreach (var process in processes)
@@ -114,58 +101,27 @@ public sealed class WinwsController
         try
         {
             using var process = Process.GetProcessById(pid);
-            if (!process.ProcessName.Equals("winws", StringComparison.OrdinalIgnoreCase))
+            if (!IsWinwsProcess(process.ProcessName))
                 return null;
 
             DateTime? startTime = null;
-            try
-            {
-                startTime = process.StartTime;
-            }
-            catch
-            {
-                // Нет прав на чтение StartTime — не критично.
-            }
+            try { startTime = process.StartTime; } catch { }
 
             var title = "";
-            try
-            {
-                title = process.MainWindowTitle;
-            }
-            catch
-            {
-                // Заголовок может быть недоступен.
-            }
+            try { title = process.MainWindowTitle; } catch { }
 
             var commandLine = "";
             var parentPid = 0;
 
-            var wmic = Path.Combine(Environment.SystemDirectory, "wbem", "wmic.exe");
-            if (!File.Exists(wmic))
-                wmic = "wmic";
-
-            var result = RunCapture(
-                wmic,
-                $"process where processid={pid} get CommandLine,ParentProcessId /format:list");
-
-            if (result.ExitCode == 0)
+            var cim = QueryViaCim(pid);
+            if (cim is not null)
             {
-                foreach (var raw in result.Output.Split('\n'))
-                {
-                    var line = raw.Trim();
-                    var equals = line.IndexOf('=');
-                    if (equals <= 0)
-                        continue;
-
-                    var key = line[..equals].Trim();
-                    var value = line[(equals + 1)..].Trim();
-
-                    if (key.Equals("CommandLine", StringComparison.OrdinalIgnoreCase))
-                        commandLine = value;
-                    else if (key.Equals("ParentProcessId", StringComparison.OrdinalIgnoreCase) &&
-                             int.TryParse(value, out var parsedParent))
-                        parentPid = parsedParent;
-                }
+                commandLine = cim.Value.CommandLine;
+                parentPid = cim.Value.ParentPid;
+            }
+            else
+            {
+                QueryViaWmic(pid, out commandLine, out parentPid);
             }
 
             return new WinwsProcessDetails
@@ -183,22 +139,85 @@ public sealed class WinwsController
         }
     }
 
+    private static (string CommandLine, int ParentPid)? QueryViaCim(int pid)
+    {
+        try
+        {
+            // wmic в Windows 11 упразднён, поэтому по умолчанию используем CIM.
+            var script =
+                $"$p = Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\" | " +
+                "Select-Object CommandLine,ParentProcessId; $p | ConvertTo-Json -Compress";
+            var result = RunCapture(
+                "powershell.exe",
+                $"-NoProfile -NonInteractive -Command \"{script}\"");
+            if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.Output))
+                return null;
+
+            using var doc = JsonDocument.Parse(result.Output.Trim());
+            var root = doc.RootElement;
+            var commandLine = root.TryGetProperty("CommandLine", out var cl) && cl.ValueKind == JsonValueKind.String
+                ? cl.GetString() ?? ""
+                : "";
+            var parentPid = root.TryGetProperty("ParentProcessId", out var pp) && pp.TryGetInt32(out var value)
+                ? value
+                : 0;
+            return (commandLine, parentPid);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void QueryViaWmic(int pid, out string commandLine, out int parentPid)
+    {
+        commandLine = "";
+        parentPid = 0;
+
+        var wmic = Path.Combine(Environment.SystemDirectory, "wbem", "wmic.exe");
+        if (!File.Exists(wmic))
+            return;
+
+        var result = RunCapture(
+            wmic,
+            $"process where processid={pid} get CommandLine,ParentProcessId /format:list");
+        if (result.ExitCode != 0)
+            return;
+
+        foreach (var raw in result.Output.Split('\n'))
+        {
+            var line = raw.Trim();
+            var equals = line.IndexOf('=');
+            if (equals <= 0)
+                continue;
+
+            var key = line[..equals].Trim();
+            var value = line[(equals + 1)..].Trim();
+            if (key.Equals("CommandLine", StringComparison.OrdinalIgnoreCase))
+                commandLine = value;
+            else if (key.Equals("ParentProcessId", StringComparison.OrdinalIgnoreCase) &&
+                     int.TryParse(value, out var parsedParent))
+                parentPid = parsedParent;
+        }
+    }
+
     public async Task<OperationResult> StartAsync(ZapretEnvironment env, StrategyProfile profile)
     {
         if (!env.IsValid)
-            return OperationResult.Fail("Папка zapret не найдена или в ней нет bin\\winws.exe.");
+            return OperationResult.Fail(@"Папка zapret не найдена или в ней нет bin\winws2.exe.");
 
-        var running = GetRunningInfo();
+        var running = GetRunningInfo(env);
         if (running.IsRunning)
         {
             return OperationResult.Fail(
-                $"winws.exe уже запущен (PID {running.PidsText}). " +
+                $"Обход уже запущен (PID {running.PidsText}). " +
                 "Останови его вручную или разблокируй управление в настройках.");
         }
 
+        var exe = env.WinwsExecutable;
         var psi = new ProcessStartInfo
         {
-            FileName = env.WinwsExe,
+            FileName = exe,
             WorkingDirectory = env.BinPath,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -218,11 +237,12 @@ public sealed class WinwsController
         };
 
         var stderr = new StringBuilder();
+        var exeName = Path.GetFileName(exe);
 
         process.OutputDataReceived += (_, e) =>
         {
             if (!string.IsNullOrWhiteSpace(e.Data))
-                _log("[winws] " + e.Data, LogLevel.Info);
+                _log($"[{exeName}] " + e.Data, LogLevel.Info);
         };
 
         process.ErrorDataReceived += (_, e) =>
@@ -231,12 +251,12 @@ public sealed class WinwsController
                 return;
 
             stderr.AppendLine(e.Data);
-            _log("[winws] " + e.Data, LogLevel.Warn);
+            _log($"[{exeName}] " + e.Data, LogLevel.Warn);
         };
 
         process.Exited += (_, _) =>
         {
-            _log($"winws.exe завершился (PID {process.Id}, код {SafeExitCode(process)}).", LogLevel.Warn);
+            _log($"{exeName} завершился (PID {process.Id}, код {SafeExitCode(process)}).", LogLevel.Warn);
             lock (_gate)
             {
                 if (_managedPid == process.Id)
@@ -250,7 +270,7 @@ public sealed class WinwsController
         try
         {
             if (!process.Start())
-                return OperationResult.Fail("Не удалось запустить winws.exe.");
+                return OperationResult.Fail($"Не удалось запустить {exeName}.");
 
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -262,7 +282,7 @@ public sealed class WinwsController
                 var error = stderr.ToString().Trim();
                 var suffix = string.IsNullOrWhiteSpace(error) ? "" : $"\n{error}";
                 return OperationResult.Fail(
-                    $"winws.exe завершился сразу после запуска (код {process.ExitCode}).{suffix}");
+                    $"{exeName} завершился сразу после запуска (код {process.ExitCode}).{suffix}");
             }
 
             lock (_gate)
@@ -278,7 +298,8 @@ public sealed class WinwsController
         {
             process.Dispose();
             return OperationResult.Fail(
-                "Не удалось запустить winws.exe. Проверь права администратора.\n" + ex.Message);
+                $@"Не удалось запустить {exeName}. Проверь права администратора и наличие файлов в bin." +
+                "\n" + ex.Message);
         }
     }
 
@@ -304,7 +325,7 @@ public sealed class WinwsController
         }
         catch (Exception ex)
         {
-            return OperationResult.Fail("Не удалось остановить winws.exe: " + ex.Message);
+            return OperationResult.Fail("Не удалось остановить winws2.exe: " + ex.Message);
         }
         finally
         {
@@ -321,12 +342,12 @@ public sealed class WinwsController
         try
         {
             using var process = Process.GetProcessById(pid);
-            if (!process.ProcessName.Equals("winws", StringComparison.OrdinalIgnoreCase))
-                return OperationResult.Fail($"Процесс PID {pid} — не winws.exe.");
+            if (!IsWinwsProcess(process.ProcessName))
+                return OperationResult.Fail($"Процесс PID {pid} — не winws2.exe.");
 
             process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            _log($"Внешний процесс winws.exe (PID {pid}) остановлен после подтверждения.", LogLevel.Warn);
+            _log($"Внешний процесс {process.ProcessName}.exe (PID {pid}) остановлен после подтверждения.", LogLevel.Warn);
             return OperationResult.Ok($"Процесс PID {pid} остановлен.");
         }
         catch (Exception ex)
@@ -334,6 +355,10 @@ public sealed class WinwsController
             return OperationResult.Fail($"Не удалось остановить PID {pid}: {ex.Message}");
         }
     }
+
+    private static bool IsWinwsProcess(string processName) =>
+        processName.Equals("winws2", StringComparison.OrdinalIgnoreCase) ||
+        processName.Equals("winws", StringComparison.OrdinalIgnoreCase);
 
     public (bool? Enabled, string Raw) GetTcpTimestamps()
     {
@@ -367,8 +392,6 @@ public sealed class WinwsController
             if (result.ExitCode != 0)
                 continue;
 
-            // sc.exe локализован: "STATE" может быть "СОСТОЯНИЕ", поэтому ищем
-            // само значение состояния, а не название поля.
             var match = Regex.Match(
                 result.Output,
                 @"\b(RUNNING|STOPPED|START_PENDING|STOP_PENDING|PAUSED|UNKNOWN)\b",
@@ -386,8 +409,6 @@ public sealed class WinwsController
 
     public List<string> GetConflictingProcesses()
     {
-        // Активный winws — это не конфликт, а сам обход. Ищем сторонние
-        // DPI-инструменты, которые могут мешать друг другу.
         var names = new[] { "goodbyedpi", "GoodbyeDPI", "spoofdpi", "byedpi", "zapret" };
         var found = new List<string>();
 
@@ -395,17 +416,13 @@ public sealed class WinwsController
         {
             try
             {
-                var processes = Process.GetProcessesByName(name);
-                foreach (var process in processes)
+                foreach (var process in Process.GetProcessesByName(name))
                 {
                     found.Add($"{process.ProcessName} (PID {process.Id})");
                     process.Dispose();
                 }
             }
-            catch
-            {
-                // Игнорируем.
-            }
+            catch { }
         }
 
         return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -418,9 +435,7 @@ public sealed class WinwsController
             var exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe) ||
                 Path.GetFileName(exe).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
-            {
                 return false;
-            }
 
             Process.Start(new ProcessStartInfo
             {
@@ -438,14 +453,8 @@ public sealed class WinwsController
 
     private static int SafeExitCode(Process process)
     {
-        try
-        {
-            return process.ExitCode;
-        }
-        catch
-        {
-            return -1;
-        }
+        try { return process.ExitCode; }
+        catch { return -1; }
     }
 
     private static (int ExitCode, string Output) RunCapture(string fileName, string arguments)
@@ -470,8 +479,7 @@ public sealed class WinwsController
 
             var output = process.StandardOutput.ReadToEnd();
             var error = process.StandardError.ReadToEnd();
-            process.WaitForExit(6000);
-
+            process.WaitForExit(8000);
             return (process.ExitCode, string.Join('\n', new[] { output, error }.Where(s => !string.IsNullOrWhiteSpace(s))));
         }
         catch (Exception ex)
@@ -482,13 +490,7 @@ public sealed class WinwsController
 
     private static Encoding GetConsoleEncoding()
     {
-        try
-        {
-            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-        }
-        catch
-        {
-            return Encoding.UTF8;
-        }
+        try { return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); }
+        catch { return Encoding.UTF8; }
     }
 }

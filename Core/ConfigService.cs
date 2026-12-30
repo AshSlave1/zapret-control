@@ -73,38 +73,50 @@ public sealed class ConfigService
     }
 
     /// <summary>
-    /// Ищет папку zapret: известные расположения, затем любую папку на рабочем
-    /// столе, внутри которой есть bin\winws.exe.
+    /// Ищет папку zapret: известные расположения, подпапки рабочего стола,
+    /// папка рядом с приложением. Подходит и zapret 2 (winws2.exe), и zapret 1 (winws.exe).
     /// </summary>
     public static string? DetectZapretPath()
     {
         var candidates = new List<string>();
 
+        void AddSafe(string? dir)
+        {
+            if (!string.IsNullOrWhiteSpace(dir))
+                candidates.Add(dir);
+        }
+
+        // Сначала берём папку рядом с exe: пользователи часто держат zapret рядом с утилитой.
+        var baseDir = AppContext.BaseDirectory;
+        AddSafe(Path.Combine(baseDir, "zapret"));
+        AddSafe(Path.Combine(baseDir, "zapret-discord-youtube"));
+        foreach (var dir in SafeEnumerate(baseDir, SearchOption.TopDirectoryOnly))
+            AddSafe(dir);
+
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (!string.IsNullOrWhiteSpace(desktop))
         {
-            candidates.Add(Path.Combine(desktop, "zapret"));
-            candidates.Add(Path.Combine(desktop, "zapret-win-bundle"));
-            candidates.Add(Path.Combine(desktop, "zapret-win-bundle-master"));
-            try
+            AddSafe(Path.Combine(desktop, "zapret"));
+            AddSafe(Path.Combine(desktop, "zapret-win-bundle"));
+            AddSafe(Path.Combine(desktop, "zapret-win-bundle-master"));
+            foreach (var dir in SafeEnumerate(desktop, SearchOption.TopDirectoryOnly))
             {
-                candidates.AddRange(Directory.EnumerateDirectories(desktop));
-            }
-            catch
-            {
-                // Нет доступа к рабочему столу — не критично.
+                AddSafe(dir);
+                foreach (var child in SafeEnumerate(dir, SearchOption.TopDirectoryOnly))
+                    AddSafe(child);
             }
         }
 
-        candidates.Add(@"C:\zapret");
-        candidates.Add(@"C:\Tools\zapret");
-        candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "zapret"));
+        AddSafe(@"C:\zapret");
+        AddSafe(@"C:\Tools\zapret");
+        AddSafe(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "zapret"));
 
         foreach (var dir in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
             {
-                if (File.Exists(Path.Combine(dir, "bin", "winws.exe")))
+                if (File.Exists(Path.Combine(dir, "bin", "winws2.exe")) ||
+                    File.Exists(Path.Combine(dir, "bin", "winws.exe")))
                     return dir;
             }
             catch
@@ -114,5 +126,19 @@ public sealed class ConfigService
         }
 
         return null;
+    }
+
+    private static IEnumerable<string> SafeEnumerate(string path, SearchOption option)
+    {
+        try
+        {
+            return Directory.Exists(path)
+                ? Directory.EnumerateDirectories(path, "*", option).ToArray()
+                : Array.Empty<string>();
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
     }
 }

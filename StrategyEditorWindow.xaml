@@ -1,0 +1,145 @@
+<Window x:Class="ZapretControl.StrategyEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ZAPRET//CTRL — редактор стратегии"
+        Width="980" Height="680"
+        MinWidth="820" MinHeight="560"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="{StaticResource BgBrush}"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        ResizeMode="CanResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0"
+                      ResizeBorderThickness="6"
+                      GlassFrameThickness="0"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" Background="{StaticResource BgBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- TITLE BAR -->
+            <Grid Grid.Row="0" Background="#6607040A" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Ellipse Width="8" Height="8" Fill="{StaticResource NeonBrush}" Margin="0,0,8,0" />
+                    <TextBlock Text="РЕДАКТОР СТРАТЕГИИ" FontFamily="{StaticResource DisplayFont}" FontSize="13"
+                               FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                    <TextBlock x:Name="FileNameText" Style="{StaticResource MonoLabel}" FontSize="10" Margin="12,1,0,0" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="✕" Style="{StaticResource CloseCaptionButton}"
+                        Click="Cancel_Click" WindowChrome.IsHitTestVisibleInChrome="True" />
+            </Grid>
+
+            <!-- CONTENT -->
+            <Grid Grid.Row="1" Margin="20,16,20,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="260" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT: instances -->
+                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                    <TextBlock Text="ИНСТАНСЫ (--new)" Style="{StaticResource MonoLabel}" />
+                    <ListBox x:Name="InstancesList" Style="{StaticResource PlainListBox}" Margin="0,8,0,0"
+                             MinHeight="120" MaxHeight="360"
+                             SelectionChanged="InstancesList_SelectionChanged"
+                             DisplayMemberPath="DisplayText" />
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Content="+ ДОБАВИТЬ" Style="{StaticResource GhostButton}" Padding="10,5" FontSize="10"
+                                Click="AddInstance_Click" />
+                        <Button Content="УДАЛИТЬ" Style="{StaticResource GhostButton}" Padding="10,5" FontSize="10"
+                                Click="RemoveInstance_Click" Margin="6,0,0,0" />
+                        <Button Content="↑" Style="{StaticResource GhostButton}" Padding="10,5" FontSize="10"
+                                Click="MoveUp_Click" Margin="6,0,0,0" ToolTip="Выше" />
+                        <Button Content="↓" Style="{StaticResource GhostButton}" Padding="10,5" FontSize="10"
+                                Click="MoveDown_Click" Margin="6,0,0,0" ToolTip="Ниже" />
+                    </StackPanel>
+                    <TextBlock Text="«(общие опции)» — сегменты-шаблоны между --new. Их аргументы идут в общую часть."
+                               Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,10,0,0" />
+                </StackPanel>
+
+                <!-- RIGHT: editor -->
+                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,4,16">
+                        <TextBlock Text="ОБЩИЕ АРГУМЕНТЫ (до первого --new)" Style="{StaticResource MonoLabel}" />
+                        <TextBox x:Name="GlobalBox" Style="{StaticResource MonoInputBox}" Height="96"
+                                 TextWrapping="Wrap" AcceptsReturn="False" VerticalScrollBarVisibility="Auto"
+                                 Margin="0,6,0,0" ToolTip="Аргументы через пробел. Один аргумент = одна строка команды winws2." />
+
+                        <Border Style="{StaticResource SeparatorLine}" Margin="0,14" />
+
+                        <TextBlock Text="ВЫБРАННЫЙ ИНСТАНС" Style="{StaticResource MonoLabel}" />
+                        <Grid Margin="0,8,0,0" x:Name="InstanceFields">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="ИМЯ (--name=)" Style="{StaticResource SmallText}" />
+                                <TextBox x:Name="NameBox" Style="{StaticResource InputBox}" Margin="0,4,0,0"
+                                         TextChanged="Field_TextChanged" />
+                                <TextBlock Text="ФИЛЬТРЫ (--filter-*)" Style="{StaticResource SmallText}" Margin="0,10,0,0" />
+                                <TextBox x:Name="FiltersBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                         TextWrapping="Wrap" TextChanged="Field_TextChanged" />
+                                <TextBlock Text="ПРОЧЕЕ (--hostlist, --wf-*, --in-range...)" Style="{StaticResource SmallText}" Margin="0,10,0,0" />
+                                <TextBox x:Name="ExtraBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                         TextWrapping="Wrap" TextChanged="Field_TextChanged" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                <TextBlock Text="PAYLOAD" Style="{StaticResource SmallText}" />
+                                <TextBox x:Name="PayloadBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                         TextWrapping="Wrap" TextChanged="Field_TextChanged" />
+                                <TextBlock Text="ДЕЙСТВИЯ (--lua-desync=...)" Style="{StaticResource SmallText}" Margin="0,10,0,0" />
+                                <TextBox x:Name="ActionsBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                         TextWrapping="Wrap" Height="120" VerticalScrollBarVisibility="Auto"
+                                         AcceptsReturn="False" TextChanged="Field_TextChanged" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel x:Name="GlobalSegmentFields" Visibility="Collapsed" Margin="0,8,0,0">
+                            <TextBlock Text="АРГУМЕНТЫ СЕГМЕНТА (--template, --import и т.п.)"
+                                       Style="{StaticResource SmallText}" />
+                            <TextBox x:Name="GlobalSegmentBox" Style="{StaticResource MonoInputBox}" Margin="0,4,0,0"
+                                     TextWrapping="Wrap" TextChanged="Field_TextChanged" />
+                        </StackPanel>
+
+                        <Border Style="{StaticResource SeparatorLine}" Margin="0,14" />
+
+                        <TextBlock Text="ИТОГОВАЯ КОМАНДА (предпросмотр)" Style="{StaticResource MonoLabel}" />
+                        <TextBox x:Name="PreviewBox" Style="{StaticResource MonoInputBox}" Height="110"
+                                 IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 Foreground="{StaticResource CyanBrush}" Margin="0,6,0,0" />
+                        <TextBlock x:Name="StatusText" Style="{StaticResource SmallText}" Margin="0,8,0,0"
+                                   TextWrapping="Wrap" Foreground="{StaticResource YellowBrush}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- FOOTER -->
+            <Border Grid.Row="2" Background="#6607040A" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
+                    Padding="20,12">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="ОТМЕНА" Style="{StaticResource GhostButton}" Click="Cancel_Click" MinWidth="110" />
+                    <Button Content="СОХРАНИТЬ В .BAT" Style="{StaticResource PrimaryButton}" Click="Save_Click"
+                            Margin="10,0,0,0" MinWidth="160" Padding="16,8" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

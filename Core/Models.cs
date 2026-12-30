@@ -36,9 +36,58 @@ public sealed class StrategyProfile : INotifyPropertyChanged
     public string DesyncSummary { get; init; } = "";
     public string PortsSummary { get; init; } = "";
     public string RawCommand { get; init; } = "";
+    public bool IsZapret2 { get; init; }
+    public List<string> GlobalArguments { get; init; } = new();
+    public List<StrategyInstance> Instances { get; init; } = new();
     public bool IsKnownGood { get; set; }
     public bool IsRecommended { get; set; }
     public string? Warning { get; set; }
+
+    private double? _ratingScore;
+    public double? RatingScore
+    {
+        get => _ratingScore;
+        set
+        {
+            if (_ratingScore == value) return;
+            _ratingScore = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RatingScore)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RatingText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasRating)));
+        }
+    }
+
+    public string RatingText => RatingScore is double score ? $"{score:F1}" : "—";
+    public bool HasRating => RatingScore is not null;
+
+    private bool _isTopRated;
+    public bool IsTopRated
+    {
+        get => _isTopRated;
+        set
+        {
+            if (_isTopRated == value) return;
+            _isTopRated = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTopRated)));
+        }
+    }
+
+    private double? _lastCloudflare;
+    private double? _lastYoutube;
+    public string RatingDetail => HasRating
+        ? $"Cloudflare {_lastCloudflare ?? 0:F1} · YouTube {_lastYoutube ?? 0:F1} Мбит/с"
+        : "замер не выполнялся";
+
+    public void SetRating(double score, double cloudflareMbps, double youtubeMbps)
+    {
+        _lastCloudflare = cloudflareMbps;
+        _lastYoutube = youtubeMbps;
+        _ratingScore = score;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RatingScore)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RatingText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasRating)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RatingDetail)));
+    }
 
     private bool _isSelected;
     public bool IsSelected
@@ -76,8 +125,43 @@ public sealed class StrategyProfile : INotifyPropertyChanged
     public string BadgeText => IsKnownGood ? "ПРОВЕРЕНА" : "НЕ ПРОВЕРЕНА";
     public string WarningText => Warning ?? "";
     public bool HasWarning => !string.IsNullOrWhiteSpace(Warning);
+    public bool HasInstances => Instances.Count > 0;
+    public string InstancesSummary => Instances.Count == 0
+        ? "Инстансы не распознаны"
+        : $"{Instances.Count} инстанс(ов): {string.Join(", ", Instances.Select(i => i.Name).Take(4))}" +
+          (Instances.Count > 4 ? $" +{Instances.Count - 4}" : "");
     public string Tooltip =>
-        $"{Name}\n\n{DesyncSummary}\n{PortsSummary}\n\n{FilePath}";
+        $"{Name}\n\n{DesyncSummary}\n{PortsSummary}\n\n{InstancesSummary}\n\n{FilePath}";
+}
+
+public sealed class StrategyInstance : INotifyPropertyChanged
+{
+    private string _name = "";
+    private string _filters = "";
+    private string _payload = "";
+    private string _actions = "";
+    private string _rawArgs = "";
+
+    public string Name { get => _name; set { if (_name == value) return; _name = value; Raise(); } }
+    public string Filters { get => _filters; set { if (_filters == value) return; _filters = value; Raise(); } }
+    public string Extra { get; set; } = "";
+    public string Payload { get => _payload; set { if (_payload == value) return; _payload = value; Raise(); } }
+    public string Actions { get => _actions; set { if (_actions == value) return; _actions = value; Raise(); } }
+    public string RawArgs { get => _rawArgs; set { if (_rawArgs == value) return; _rawArgs = value; Raise(); } }
+    public List<string> Arguments { get; set; } = new();
+    public List<string> ExtraArgs { get; set; } = new();
+    public bool IsGlobalSegment { get; set; }
+
+    public string DisplayText => IsGlobalSegment ? "(общие опции)" : string.IsNullOrWhiteSpace(Name) ? "(без имени)" : Name;
+    public string Summary => IsGlobalSegment
+        ? RawArgs
+        : string.Join(" · ", new[] { Filters, Payload, Actions }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Raise()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
 }
 
 public sealed class CheckResult
@@ -189,6 +273,7 @@ public sealed class AppConfig
     public bool WindowMaximized { get; set; }
     public List<string> KnownGoodProfiles { get; set; } = new() { "general (ALT)", "general (ALT5)" };
     public List<SpeedSample> SpeedHistory { get; set; } = new();
+    public bool RestartBypassOnProfileChange { get; set; } = true;
 }
 
 public sealed class ListFileInfo

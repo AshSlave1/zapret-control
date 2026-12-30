@@ -28,6 +28,7 @@ public sealed class BackupService
 
         AddFile(archive, ConfigService.ConfigPath, "config.json");
         AddFile(archive, ConfigService.SpeedHistoryPath, "speed-history.csv");
+        AddFile(archive, StrategyRatingService.RatingsPath, "strategy-ratings.csv");
 
         if (env.IsValid)
         {
@@ -39,7 +40,7 @@ public sealed class BackupService
         using var writer = new StreamWriter(manifest.Open(), new UTF8Encoding(false));
         writer.WriteLine("ZAPRET//CTRL backup");
         writer.WriteLine("Created: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        writer.WriteLine("Version: " + (typeof(BackupService).Assembly.GetName().Version?.ToString(3) ?? "1.1.0"));
+        writer.WriteLine("Version: " + (typeof(BackupService).Assembly.GetName().Version?.ToString(3) ?? "2.0.0"));
         writer.WriteLine("Zapret: " + env.RootPath);
 
         return path;
@@ -105,6 +106,10 @@ public sealed class BackupService
                 Path.Combine(tempDir, "speed-history.csv"),
                 ConfigService.SpeedHistoryPath);
 
+            CopyFile(
+                Path.Combine(tempDir, "strategy-ratings.csv"),
+                StrategyRatingService.RatingsPath);
+
             if (env.IsValid)
             {
                 foreach (var fileName in ListFiles)
@@ -154,7 +159,7 @@ public sealed class BackupService
 
     private static bool IsAllowedEntry(string name)
     {
-        if (name is "config.json" or "speed-history.csv" or "manifest.txt")
+        if (name is "config.json" or "speed-history.csv" or "strategy-ratings.csv" or "manifest.txt")
             return true;
 
         return ListFiles.Any(file =>

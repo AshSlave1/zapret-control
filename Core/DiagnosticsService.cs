@@ -31,7 +31,7 @@ public sealed class DiagnosticsService : IDisposable
         {
             Timeout = TimeSpan.FromSeconds(12)
         };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretControl/1.1");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("ZapretControl/2.0");
     }
 
     public async Task<List<CheckResult>> RunChecksAsync(
@@ -40,11 +40,12 @@ public sealed class DiagnosticsService : IDisposable
         CancellationToken cancellationToken = default)
     {
         var results = new List<CheckResult>();
+        var processName = env.IsZapret2 ? "winws2.exe" : File.Exists(env.WinwsExe) ? "winws.exe" : "winws2.exe";
 
-        var running = controller.GetRunningInfo();
+        var running = controller.GetRunningInfo(env);
         results.Add(new CheckResult
         {
-            Name = "Процесс winws.exe",
+            Name = $"Процесс {processName}",
             Detail = running.IsRunning
                 ? $"запущен, PID {running.PidsText}" +
                   (running.ManagedPid is null ? " (внешний)" : " (запущен приложением)") +
@@ -91,6 +92,7 @@ public sealed class DiagnosticsService : IDisposable
 
         results.Add(CheckZapretFiles(env));
         results.Add(CheckProfiles(env));
+        results.Add(CheckFeatureSwitches(env));
         results.Add(CheckNetworkConflicts());
 
         var targets = new (string Name, string Url)[]
@@ -218,7 +220,7 @@ public sealed class DiagnosticsService : IDisposable
             return new CheckResult
             {
                 Name = "Файлы zapret",
-                Detail = @"не найден bin\winws.exe",
+                Detail = @"не найден bin\winws2.exe (или winws.exe для zapret 1)",
                 Status = CheckStatus.Fail
             };
         }
@@ -226,6 +228,14 @@ public sealed class DiagnosticsService : IDisposable
         var missing = new List<string>();
         if (!File.Exists(env.WinDivertDll))
             missing.Add("WinDivert.dll");
+        if (env.IsZapret2)
+        {
+            foreach (var lua in new[] { "blobs.lua", "zapret-lib.lua", "zapret-antidpi.lua" })
+            {
+                if (!File.Exists(Path.Combine(env.LuaPath, lua)))
+                    missing.Add(@"lua\" + lua);
+            }
+        }
 
         var profileCount = 0;
         try
@@ -241,14 +251,14 @@ public sealed class DiagnosticsService : IDisposable
         var version = "—";
         try
         {
-            version = FileVersionInfo.GetVersionInfo(env.WinwsExe).FileVersion ?? "—";
+            version = FileVersionInfo.GetVersionInfo(env.WinwsExecutable).FileVersion ?? "—";
         }
         catch
         {
             // Версия может быть недоступна.
         }
 
-        var detail = $"winws {version} · профилей: {profileCount}";
+        var detail = $"{(env.IsZapret2 ? "zapret 2 · winws2" : "zapret 1 · winws")} {version} · профилей: {profileCount}";
         if (missing.Count > 0)
             detail += " · нет: " + string.Join(", ", missing);
 
@@ -259,6 +269,30 @@ public sealed class DiagnosticsService : IDisposable
             Status = missing.Count == 0 && profileCount > 0
                 ? CheckStatus.Ok
                 : CheckStatus.Warn
+        };
+    }
+
+    private static CheckResult CheckFeatureSwitches(ZapretEnvironment env)
+    {
+        if (!env.IsValid)
+        {
+            return new CheckResult
+            {
+                Name = "YouTube WS и Game Filter",
+                Detail = "папка zapret недоступна",
+                Status = CheckStatus.Warn
+            };
+        }
+
+        var youtubeMode = env.YoutubeWsMode;
+        var filter = env.GameFilterSettings;
+        var detail = $"YouTube WS: {youtubeMode} · Game Filter: {filter.Mode.ToString().ToLowerInvariant()}" +
+                     (filter.Mode == GameFilterMode.Disabled ? "" : $" (TCP {filter.TcpRange}, UDP {filter.UdpRange})");
+        return new CheckResult
+        {
+            Name = "YouTube WS и Game Filter",
+            Detail = detail,
+            Status = CheckStatus.Info
         };
     }
 
@@ -294,12 +328,13 @@ public sealed class DiagnosticsService : IDisposable
             return new CheckResult
             {
                 Name = "Целостность профилей",
-                Detail = "не найдено ни одного .bat с winws.exe",
+                Detail = "не найдено ни одного .bat с winws2.exe",
                 Status = CheckStatus.Warn
             };
         }
 
         var missingLists = new List<string>();
+        var missingLua = new List<string>();
         var duplicateArgs = new List<string>();
         var withoutDesync = 0;
 
@@ -313,15 +348,21 @@ public sealed class DiagnosticsService : IDisposable
                 if (!argument.StartsWith("--", StringComparison.Ordinal))
                     continue;
 
-                if (!seen.Add(argument))
-                    duplicateArgs.Add($"{profile.Name}: {argument}");
-
+                // Одинаковые --lua-desync и --payload внутри одного профиля — норма (инстансы).
                 var equals = argument.IndexOf('=');
                 var key = equals > 0 ? argument[..equals] : argument;
-                if (key.Equals("--dpi-desync", StringComparison.OrdinalIgnoreCase))
+                if (key is not ("--lua-desync" or "--hostlist" or "--hostlist-exclude" or
+                    "--hostlist-domains" or "--ipset" or "--ipset-exclude" or "--lua-init"))
+                {
+                    if (!seen.Add(argument))
+                        duplicateArgs.Add($"{profile.Name}: {argument}");
+                }
+
+                if (key is "--dpi-desync" or "--lua-desync")
                     hasDesync = true;
 
-                if (key is not ("--hostlist" or "--hostlist-exclude" or "--ipset" or "--ipset-exclude"))
+                if (key is not ("--hostlist" or "--hostlist-exclude" or "--hostlist-domains" or
+                    "--ipset" or "--ipset-exclude" or "--lua-init"))
                     continue;
 
                 if (equals < 0)
@@ -332,16 +373,27 @@ public sealed class DiagnosticsService : IDisposable
 
                 foreach (var part in argument[(equals + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    var value = part.Trim();
-                    if (value.Length == 0)
+                    var value = part.Trim().Trim('"');
+                    if (value.Length == 0 || value.Contains('%'))
                         continue;
+
+                    if (key == "--hostlist-domains")
+                        continue;
+
+                    if (value.StartsWith('@'))
+                        value = value[1..].Trim('"');
 
                     var path = Path.IsPathRooted(value)
                         ? value
                         : Path.Combine(env.RootPath, value);
 
                     if (!File.Exists(path))
-                        missingLists.Add($"{profile.Name}: {value}");
+                    {
+                        if (key == "--lua-init")
+                            missingLua.Add($"{profile.Name}: {value}");
+                        else
+                            missingLists.Add($"{profile.Name}: {value}");
+                    }
                 }
             }
 
@@ -360,6 +412,10 @@ public sealed class DiagnosticsService : IDisposable
         else
             parts.Add("списки: OK");
 
+        if (missingLua.Count > 0)
+            parts.Add("нет lua: " + string.Join(", ", missingLua.Take(3)) +
+                      (missingLua.Count > 3 ? $" +{missingLua.Count - 3}" : ""));
+
         if (duplicateArgs.Count > 0)
             parts.Add("дубли: " + string.Join(", ", duplicateArgs.Take(3)) +
                       (duplicateArgs.Count > 3 ? $" +{duplicateArgs.Count - 3}" : ""));
@@ -371,7 +427,7 @@ public sealed class DiagnosticsService : IDisposable
         {
             Name = "Целостность профилей",
             Detail = string.Join(" · ", parts),
-            Status = missingLists.Count == 0 && duplicateArgs.Count == 0
+            Status = missingLists.Count == 0 && missingLua.Count == 0 && duplicateArgs.Count == 0
                 ? CheckStatus.Ok
                 : CheckStatus.Warn
         };

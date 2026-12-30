@@ -1,102 +1,71 @@
-# ZAPRET//CTRL 1.1
+# ZAPRET//CTRL 2.0
 
-Графическая панель для управления обходом блокировок через **zapret** (`winws.exe`) на Windows 10.
+Панель управления для [zapret](https://github.com/bol-van/zapret) на Windows 10. Работает с **zapret 2** (`winws2.exe`, Lua-стратегии) и с **zapret 1** (`winws.exe`). Читает существующие `.bat`-профили, запускает выбранную стратегию и показывает состояние обхода.
 
-Тёмная неоновая тема
-
-![Обзор](docs/screenshots/overview.png)
-
-## О проекте
-
-- Обёртка над уже установленным zapret: приложение читает профили `.bat`, запускает `winws.exe` с выбранной стратегией и показывает состояние.
-- Это не VPN и не подмена DNS. Обход работает на уровне пакетов через WinDivert, как и сам zapret.
-- Приложение не устанавливает службы, драйверы и не меняет реестр, сетевые настройки или системные процессы.
-- Единственное исключение — необязательный автозапуск: он создаёт задачу в Планировщике задач Windows только после явного включения галочки в настройках.
-- Неофициальный GUI для zapret: проект не связан с его авторами.
-  
-## Возможности
-
-- Один экземпляр приложения: повторный запуск поднимает уже открытое окно.
-- Внешний `winws.exe` определяется по заголовку консоли — активная стратегия видна, даже если обход запущен не из приложения.
-- Запоминание размера и положения окна между запусками.
-- `F5` — обновить состояние, `Ctrl+D` — перейти к диагностике.
-- В трее: статус со стратегией и PID, мини-монитор, журнал, диагностика, папка zapret, включение/остановка обхода и выход.
-- **Мини-монитор** — компактное always-on-top окно только для чтения: статус, стратегия, PID и uptime.
-- **Проверка сайта** — DNS и HTTP-ответ для любого домена. Результат можно сразу добавить в общий список или в исключения.
-- **Избранные стратегии** — звёздочка и фильтр «только избранные».
-- **Журнал** — поиск, фильтр по уровню, копирование строки, копирование видимого и экспорт ошибок.
-- **История статусов** — запуски, остановки и внешние процессы сохраняются в CSV.
-- **Детали процесса** — PID, родительский процесс, время старта, заголовок и командная строка `winws.exe`.
-- **Резервные копии** — настройки, списки и история замеров в одном zip; перед восстановлением создаётся страховочная копия.
-- **Портативный режим** — данные рядом с exe вместо `%LOCALAPPDATA%`.
-- **Ночные замеры** — по расписанию в 20:00, 22:00 и 00:00, пока приложение запущено.
-- **Уведомления в трее** — запуск и остановка обхода, завершение замера.
-- **Автоблокировка управления** — через 10 минут или при сворачивании окна.
-- Остановка обхода удержанием кнопки 1,2 секунды.
-- На вкладках «Стратегии» и «Списки» есть кнопка **Обновить** — перечитывает `.bat`-профили и файлы списков без перезапуска.
-
-## Безопасность
-
-- При закрытии окна и выходе из приложения **`winws.exe` не останавливается**.
-- По умолчанию управление процессами **заблокировано** (безопасный режим). Кнопка остановки неактивна, чтобы случайно не прервать текущий обход.
-- Приложение останавливает только тот процесс, который запустило само. Внешний `winws.exe` можно остановить только после явной разблокировки в настройках и подтверждения.
-- Если `winws.exe` уже запущен, приложение не запускает второй экземпляр и не трогает первый.
-- Разблокировка действует только до закрытия приложения, автоблокировки или сворачивания окна.
-- Приложение не убивает внешний `winws.exe` автоматически и не меняет системные настройки.
+Это не VPN: приложение не шифрует трафик, не меняет DNS, службы, драйверы и реестр. Единственное, что оно создаёт в системе, — задачу автозапуска в Планировщике, и только если включить её в настройках. Неофициальный GUI, с авторами zapret не связан.
 
 ## Требования
 
 - Windows 10 x64.
 - [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
-- Установленный zapret с файлом `bin\winws.exe` и драйвером WinDivert.
-- Права администратора для запуска и остановки обхода. Диагностика и чтение статусов работают без них.
+- Установленный zapret: `bin\winws2.exe` и `WinDivert64.sys` (для zapret 2) или `bin\winws.exe` (для zapret 1).
+- Права администратора — только для запуска и остановки обхода. Статус и диагностика работают без них.
 
-## Скачать
+## Запуск
 
-1. Открой [Releases](https://github.com/AshSlave1/zapret-control/releases/latest).
-2. Скачай `ZapretControl.exe` и `SHA256.txt` из блока **Assets** ниже.
-3. Сверь хеш:
-
+1. Скачай `ZapretControl.exe` и `SHA256.txt` из [Releases](https://github.com/AshSlave1/zapret-control/releases/latest) и сверь хеш:
    ```powershell
    certutil -hashfile .\ZapretControl.exe SHA256
    ```
-
-## Быстрый старт
-
-1. Скачай `ZapretControl.exe` из [Releases](https://github.com/AshSlave1/zapret-control/releases/latest).
-2. Укажи папку zapret: **Настройки → Обзор → Применить**. Если папка лежит рядом, попробуй **Определить**.
+2. Запусти. Папку zapret приложение ищет само (рядом с exe, на рабочем столе, в типовых каталогах). Если не нашло — укажи вручную: **Настройки → Обзор → Применить**.
 3. Выбери стратегию на вкладке **Стратегии**.
-4. Нажми **Запустить обход**. Для запуска `winws.exe` приложение предложит перезапуск с правами администратора.
-5. Для остановки разблокируй управление в настройках и удерживай кнопку остановки 1,2 секунды.
+4. Нажми **Запустить обход**. Для запуска `winws2.exe` приложение попросит перезапуск от администратора.
+5. Остановка — после разблокировки управления в настройках, удержанием кнопки 1,2 секунды.
 
-## Диагностика
+## Что умеет
 
-- **Проверить** — только чтение: процесс `winws.exe`, служба WinDivert, TCP timestamps, сторонние DPI-инструменты, целостность профилей, VPN/прокси, HTTP-доступность Discord/YouTube/Google/Cloudflare и DNS. Ничего не останавливает и не меняет.
-- **Проверка сайта** — DNS, HTTP-статус и задержка. Кнопки «В общий список» и «В исключения» добавляют домен в пользовательский список zapret.
-- **Замерить скорость** — сравнивает Cloudflare и CDN YouTube.
-  - YouTube измеряется через `i.ytimg.com`, потому что `www.youtube.com` в РФ часто не резолвится на уровне DNS.
-- История замеров: `%LOCALAPPDATA%\ZapretControl\speed-history.csv`.
-- История статусов: `%LOCALAPPDATA%\ZapretControl\status-history.csv`.
+- **Профили zapret 2** — разбирает `.bat` на глобальные аргументы и инстансы (`--name`, `--filter-tcp`, `--filter-udp`, `--filter-l7`, `--hostlist`, `--ipset`, `--payload`, `--lua-desync`), понимает `--lua-init`, `--template`, `--import` и секции `--new`. Профили zapret 1 тоже читает.
+- **Редактор стратегии** — отдельное окно: список инстансов (добавить, удалить, переставить), поля имени, фильтров, опций, payload и действий, предпросмотр командной строки и проверка аргументов перед сохранением. Исходный `.bat` сохраняется в `.bak`.
+- **Рейтинг стратегий** — кнопка **Замерить** запускает профиль, измеряет Cloudflare и CDN YouTube, пишет результат в историю и ставит оценку на карточку. Лучшая стратегия получает метку «★ ЛУЧШАЯ». Оценка: `Cloudflare × 0,4 + YouTube × 0,6`.
+- **Перезапуск при смене стратегии** — тумблер в настройках: выбор другого профиля останавливает текущий обход и запускает новый.
+- **YouTube WS** — режимы `disabled`, `ws-disorder`, `ws-fake`, `ws-disorder2` (`utils\youtube_ws.enabled`).
+- **Game Filter** — режимы `disabled`, `tcp`, `udp`, `all` и диапазоны портов (`utils\game_filter.enabled`).
+- **Диагностика** — процесс, служба WinDivert, TCP timestamps, сторонние DPI-инструменты, целостность профилей, VPN/прокси, доступность Discord/YouTube/Google/Cloudflare и DNS. Только чтение.
+- **Проверка сайта** — DNS, HTTP-статус и задержка; домен можно сразу добавить в общий список или в исключения.
+- **Списки** — редактор `list-general-user.txt`, `list-exclude-user.txt`, `ipset-exclude-user.txt` с валидацией и `.bak`.
+- **Журнал, история статусов, история замеров, детали процесса** (PID, родитель, старт, командная строка).
+- **Бэкапы** — настройки, списки, история замеров и рейтинги одним zip; перед восстановлением делается страховочная копия.
+- **Портативный режим** — данные в папке `data` рядом с exe.
+- **Мелочи** — мини-монитор поверх окон, избранные стратегии, поиск по журналу, ночные замеры в 20:00/22:00/00:00, уведомления в трее, автоблокировка управления, `F5` — обновить, `Ctrl+D` — диагностика, кнопка **Обновить** на вкладках стратегий и списков.
 
-## Списки
+## Редактор и сохранение
 
-Вкладка **Списки** редактирует пользовательские файлы zapret:
+- При сохранении пути внутри папки zapret записываются как `%~dp0`, поэтому профиль переносится вместе с папкой.
+- Тумблеры YouTube WS и Game Filter остаются в `.bat` переменными (`%YoutubeWSOptions%`, `%YoutubeWSProfile%`, `%GameFilterTCP%`, `%GameFilterUDP%`) — после правки стратегии переключатели продолжают работать.
+- `winws2.exe` или `winws.exe` выбирается по поколению zapret; `service.bat` в список стратегий не попадает.
 
-- `lists\list-general-user.txt` — домены, которые нужно обрабатывать обходом;
-- `lists\list-exclude-user.txt` — домены-исключения;
-- `lists\ipset-exclude-user.txt` — IP/CIDR-исключения.
+## YouTube WS и Game Filter
 
-Перед сохранением создаётся `.bak`. После изменения списков перезапусти обход, чтобы применить их.
+Карточки появляются, только если в папке есть `bin\winws2.exe`. Настройки пишутся в `utils\youtube_ws.enabled` и `utils\game_filter.enabled` (строки `mode=`, `tcp=`, `udp=`), соответствуют переключателям `load_youtube_ws` и `load_game_filter` в `service.bat`. Перед записью создаётся `.bak`; если обход запущен, приложение предложит перезапустить его.
 
-## Данные приложения
+## Безопасность
 
-- Конфиг: `%LOCALAPPDATA%\ZapretControl\config.json`
-- Лог: `%LOCALAPPDATA%\ZapretControl\logs\app.log`
-- История замеров: `%LOCALAPPDATA%\ZapretControl\speed-history.csv`
-- История статусов: `%LOCALAPPDATA%\ZapretControl\status-history.csv`
-- Бэкапы: `%LOCALAPPDATA%\ZapretControl\backups\*.zip`
+- Закрытие окна и выход из приложения **не останавливают** `winws2.exe` / `winws.exe`.
+- Управление процессами по умолчанию **заблокировано**: остановка неактивна.
+- Приложение останавливает только процесс, который запустило само. Внешний процесс — только после явной разблокировки и подтверждения.
+- Если `winws2.exe` уже запущен, второй экземпляр не создаётся.
+- Разблокировка слетает при закрытии окна, автоблокировке или сворачивании в трей.
 
-В портативном режиме данные лежат в папке `data` рядом с `ZapretControl.exe`. Режим включается галочкой в настройках или файлом `portable.flag` и применяется после перезапуска.
+## Данные
+
+В `%LOCALAPPDATA%\ZapretControl\`:
+
+- `config.json` — настройки;
+- `logs\app.log` — журнал;
+- `speed-history.csv`, `status-history.csv`, `strategy-ratings.csv` — история и рейтинги;
+- `backups\*.zip` — резервные копии.
+
+В портативном режиме всё лежит в `data` рядом с `ZapretControl.exe`. Режим включается галочкой в настройках или файлом `portable.flag` и применяется после перезапуска.
 
 ## Сборка
 
@@ -108,60 +77,26 @@ dotnet build .\ZapretControl.csproj -c Debug
 dotnet publish .\ZapretControl.csproj -c Release -r win-x64 --self-contained false -o .\publish
 ```
 
-Exe собирается как framework-dependent single-file: один файл, но нужен установленный .NET 8 Desktop Runtime.
-
-Иконка `app.ico` генерируется скриптом:
+Exe — framework-dependent single-file: один файл, но нужен .NET 8 Desktop Runtime.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\make-icon.ps1
-```
-
-Ярлык на рабочем столе создаётся скриптом:
-
-```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\create-shortcut.ps1
 ```
 
-## Скриншоты
-
-| Стратегии | Диагностика |
-| --- | --- |
-| ![Стратегии](docs/screenshots/strategies.png) | ![Диагностика](docs/screenshots/diagnostics.png) |
-
-| Списки | Настройки |
-| --- | --- |
-| ![Списки](docs/screenshots/lists.png) | ![Настройки](docs/screenshots/settings.png) |
-
-| Журнал | Мини-монитор |
-| --- | --- |
-| ![Журнал](docs/screenshots/log.png) | ![Мини-монитор](docs/screenshots/monitor.png) |
-
-## Ограничения
-
-- Приложение не заменяет VPN: оно не шифрует трафик и не меняет страну выхода.
-- Для запуска `winws.exe` и работы WinDivert нужны права администратора.
-- Приложение не убивает процессы, которые не запускало, без явного подтверждения.
-- Работоспособность обхода зависит от провайдера, DPI и выбранной стратегии.
-
 ## English
 
-**ZAPRET//CTRL** is an unofficial Windows 10 GUI for the [zapret](https://github.com/bol-van/zapret) DPI-bypass package. It reads existing `.bat` profiles, starts `winws.exe` with the selected strategy, and shows the current state. It is not a VPN and does not change DNS, services, drivers, or registry settings.
+**ZAPRET//CTRL** is an unofficial Windows 10 GUI for the zapret DPI-bypass package. It supports zapret 2 (`winws2.exe`, Lua strategies) and zapret 1 (`winws.exe`). It reads existing `.bat` profiles, starts the selected strategy, and shows the current state. It is not a VPN and does not change DNS, services, drivers, or registry settings; the only system change is an optional scheduled task for autostart.
 
-Highlights:
+- Visual strategy editor with per-instance fields, command-line preview, and argument validation.
+- Strategy rating from Cloudflare and YouTube CDN measurements; best score is marked on the card.
+- YouTube WS and Game Filter switches for zapret 2 (`utils\youtube_ws.enabled`, `utils\game_filter.enabled`).
+- Optional restart of the running bypass when another strategy is selected.
+- Safe mode by default: process control is locked; stopping or switching requires explicit unlock and confirmation. External `winws2.exe` / `winws.exe` is never stopped automatically, and exiting the app never stops the bypass.
+- Diagnostics, per-site DNS/HTTP check, lists editor, log, status history, backups, portable mode, scheduled speed tests, tray notifications, and a compact always-on-top monitor.
 
-- Safe mode by default: process control is locked; stopping or switching requires explicit unlock and confirmation.
-- External `winws.exe` is detected by its console title and never stopped automatically.
-- Compact always-on-top monitor, per-site DNS/HTTP check, favorites, searchable log, status history, process details, backups, portable mode, scheduled speed tests, and tray notifications.
-- Exiting the app never stops the bypass.
-
-Requirements: Windows 10 x64, .NET 8 Desktop Runtime, an existing zapret installation, and administrator rights to start/stop the bypass.
-
-License: MIT — see [LICENSE](LICENSE).
+Requirements: Windows 10 x64, .NET 8 Desktop Runtime, an existing zapret installation, administrator rights to start/stop the bypass.
 
 ## Лицензия
 
-Проект распространяется по лицензии **MIT**. Полный текст — в [LICENSE](LICENSE).
-
-## Версия
-
-Текущая версия: **1.1.0**. История изменений — в [CHANGELOG.md](CHANGELOG.md).
+MIT — текст в [LICENSE](LICENSE). История изменений — в [CHANGELOG.md](CHANGELOG.md). Текущая версия: **2.0.0**.
