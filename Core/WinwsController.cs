@@ -10,6 +10,15 @@ namespace ZapretControl.Core;
 
 public sealed class WinwsController
 {
+    /// <summary>
+    /// Маркер перезапуска от администратора. Новый экземпляр получает его
+    /// и ждёт, пока старый освободит мьютекс, вместо того чтобы молча
+    /// активировать старое окно и завершиться.
+    /// </summary>
+    public const string RelaunchArgument = "--elevated-relaunch";
+
+    public const string SingleInstanceName = @"Local\ZapretControl.SingleInstance";
+
     private readonly Action<string, LogLevel> _log;
     private readonly object _gate = new();
     private Process? _managed;
@@ -210,8 +219,7 @@ public sealed class WinwsController
         if (running.IsRunning)
         {
             return OperationResult.Fail(
-                $"Обход уже запущен (PID {running.PidsText}). " +
-                "Останови его вручную или разблокируй управление в настройках.");
+                $"Обход уже запущен (PID {running.PidsText}). Останови его кнопкой «ОСТАНОВИТЬ ОБХОД».");
         }
 
         var exe = env.WinwsExecutable;
@@ -272,6 +280,15 @@ public sealed class WinwsController
             if (!process.Start())
                 return OperationResult.Fail($"Не удалось запустить {exeName}.");
 
+            // Фиксируем PID сразу: иначе таймер статуса (1,5 с) успевает
+            // увидеть живой winws2 до присвоения _managed и объявляет его
+            // «внешним процессом».
+            lock (_gate)
+            {
+                _managed = process;
+                _managedPid = process.Id;
+            }
+
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
@@ -279,16 +296,19 @@ public sealed class WinwsController
 
             if (process.HasExited)
             {
+                lock (_gate)
+                {
+                    if (_managedPid == process.Id)
+                    {
+                        _managedPid = null;
+                        _managed = null;
+                    }
+                }
+
                 var error = stderr.ToString().Trim();
                 var suffix = string.IsNullOrWhiteSpace(error) ? "" : $"\n{error}";
                 return OperationResult.Fail(
                     $"{exeName} завершился сразу после запуска (код {process.ExitCode}).{suffix}");
-            }
-
-            lock (_gate)
-            {
-                _managed = process;
-                _managedPid = process.Id;
             }
 
             _log($"Запущена стратегия «{profile.Name}» (PID {process.Id}).", LogLevel.Success);
@@ -296,6 +316,15 @@ public sealed class WinwsController
         }
         catch (Exception ex)
         {
+            lock (_gate)
+            {
+                if (_managed is not null && _managed == process)
+                {
+                    _managedPid = null;
+                    _managed = null;
+                }
+            }
+
             process.Dispose();
             return OperationResult.Fail(
                 $@"Не удалось запустить {exeName}. Проверь права администратора и наличие файлов в bin." +
@@ -440,6 +469,9 @@ public sealed class WinwsController
             Process.Start(new ProcessStartInfo
             {
                 FileName = exe,
+                // Маркер нужен, чтобы новый экземпляр дождался освобождения
+                // мьютекса, а не завершился как «второй экземпляр».
+                Arguments = RelaunchArgument,
                 UseShellExecute = true,
                 Verb = "runas"
             });

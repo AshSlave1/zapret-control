@@ -40,7 +40,7 @@ public sealed class BackupService
         using var writer = new StreamWriter(manifest.Open(), new UTF8Encoding(false));
         writer.WriteLine("ZAPRET//CTRL backup");
         writer.WriteLine("Created: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        writer.WriteLine("Version: " + (typeof(BackupService).Assembly.GetName().Version?.ToString(3) ?? "2.0.0"));
+        writer.WriteLine("Version: " + (typeof(BackupService).Assembly.GetName().Version?.ToString(3) ?? "2.0.1"));
         writer.WriteLine("Zapret: " + env.RootPath);
 
         return path;

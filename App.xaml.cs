@@ -23,10 +23,23 @@ public partial class App : Application
 
         base.OnStartup(e);
 
-        _singleInstance = new Mutex(true, @"Local\ZapretControl.SingleInstance", out var createdNew);
-        _ownsSingleInstance = createdNew;
+        var relaunched = e.Args.Any(a =>
+            a.Equals(WinwsController.RelaunchArgument, StringComparison.OrdinalIgnoreCase));
 
-        if (!createdNew)
+        if (relaunched)
+        {
+            // Старый экземпляр ещё держит мьютекс: ждём его завершения.
+            _singleInstance = WaitForSingleInstance();
+            _ownsSingleInstance = _singleInstance is not null;
+        }
+        else
+        {
+            var mutex = new Mutex(true, WinwsController.SingleInstanceName, out var createdNew);
+            _singleInstance = mutex;
+            _ownsSingleInstance = createdNew;
+        }
+
+        if (!_ownsSingleInstance)
         {
             // Второй экземпляр не нужен: показываем уже запущенное окно
             // и выходим, чтобы не плодить трей-иконки и менеджеры.
@@ -40,6 +53,38 @@ public partial class App : Application
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+    }
+
+    private static Mutex? WaitForSingleInstance()
+    {
+        // RelaunchElevated возвращается сразу, как только процесс создан,
+        // поэтому старый экземпляр ещё живёт несколько сотен миллисекунд.
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            try
+            {
+                var mutex = new Mutex(true, WinwsController.SingleInstanceName, out var createdNew);
+                if (createdNew)
+                    return mutex;
+                mutex.Dispose();
+            }
+            catch (AbandonedMutexException)
+            {
+                // Старый экземпляр убит — мьютекс свободен, забираем его.
+                try
+                {
+                    return new Mutex(true, WinwsController.SingleInstanceName);
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+
+            Thread.Sleep(100);
+        }
+
+        return null;
     }
 
     protected override void OnExit(ExitEventArgs e)

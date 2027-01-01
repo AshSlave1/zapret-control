@@ -49,7 +49,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly ICollectionView _logView;
     private readonly BackupService _backup = new();
     private readonly StrategyRatingService _ratingService = new();
-    private readonly DispatcherTimer _autoLockTimer;
 
     private Forms.NotifyIcon? _tray;
     private Drawing.Icon? _trayOn;
@@ -60,7 +59,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private MonitorWindow? _monitor;
 
     private StrategyProfile? _selectedProfile;
-    private bool _controlUnlocked;
     private bool _reallyExit;
     private bool _loading = true;
     private bool _trayBalloonShown;
@@ -68,10 +66,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string? _managedProfileName;
     private bool? _lastRunningState;
     private int _tickCounter;
-    private DateTime? _unlockedAt;
     private DateTime _lastScheduledSpeed = DateTime.MinValue;
-    private DateTime _toggleHoldStart;
-    private bool _suppressToggleClick;
     private static readonly int[] ScheduledHours = { 20, 22, 0 };
 
     public MainWindow()
@@ -105,19 +100,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
         PreviewKeyDown += MainWindow_PreviewKeyDown;
-        StateChanged += MainWindow_StateChanged;
 
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _statusTimer.Tick += (_, _) => RefreshStatus();
         _statusTimer.Start();
 
-        _autoLockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        _autoLockTimer.Tick += (_, _) => AutoLockTick();
-        _autoLockTimer.Start();
-
         ApplyTheme();
         UpdateElevation();
-        UpdateControlState();
         LoadProfiles();
         LoadLists();
         LoadSpeedHistory();
@@ -127,8 +116,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         TrayCheck.IsChecked = _config.MinimizeToTray;
         WallpaperCheck.IsChecked = _config.UseWallpaperBackground;
         ScanlinesCheck.IsChecked = _config.Scanlines;
-        AutoLockCheck.IsChecked = _config.AutoLockControl;
-        LockOnMinimizeCheck.IsChecked = _config.LockOnMinimize;
         NotificationsCheck.IsChecked = _config.NotificationsEnabled;
         ScheduledTestsCheck.IsChecked = _config.ScheduledSpeedTests;
         PortableCheck.IsChecked = ConfigService.PortableMode;
@@ -171,9 +158,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private string _toggleButtonText = "ВКЛЮЧИТЬ ОБХОД";
     public string ToggleButtonText { get => _toggleButtonText; private set => Set(ref _toggleButtonText, value); }
-
-    private string _lockHint = "";
-    public string LockHint { get => _lockHint; private set => Set(ref _lockHint, value); }
 
     private string _activeProfileName = "не выбрана";
     public string ActiveProfileName { get => _activeProfileName; private set => Set(ref _activeProfileName, value); }
@@ -235,7 +219,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private Brush _zapretPathStatusBrush = MutedBrush;
     public Brush ZapretPathStatusBrush { get => _zapretPathStatusBrush; private set => Set(ref _zapretPathStatusBrush, value); }
 
-    private string _appVersion = "v2.0.0";
+    private string _appVersion = "v2.0.1";
     public string AppVersion { get => _appVersion; private set => Set(ref _appVersion, value); }
 
     private string _siteCheckSummary = "";
@@ -260,15 +244,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private Brush _elevationBrush = YellowBrush;
     public Brush ElevationBrush { get => _elevationBrush; private set => Set(ref _elevationBrush, value); }
-
-    private string _controlStateText = "ЗАБЛОКИРОВАНО (БЕЗОПАСНЫЙ РЕЖИМ)";
-    public string ControlStateText { get => _controlStateText; private set => Set(ref _controlStateText, value); }
-
-    private Brush _controlStateBrush = SuccessBrush;
-    public Brush ControlStateBrush { get => _controlStateBrush; private set => Set(ref _controlStateBrush, value); }
-
-    private string _controlButtonText = "РАЗБЛОКИРОВАТЬ НА СЕАНС";
-    public string ControlButtonText { get => _controlButtonText; private set => Set(ref _controlButtonText, value); }
 
     private bool _isBypassRunning;
     public bool IsBypassRunning { get => _isBypassRunning; private set => Set(ref _isBypassRunning, value); }
@@ -299,7 +274,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _isElevated;
     public bool IsElevated { get => _isElevated; private set => Set(ref _isElevated, value); }
 
-    public bool IsControlLocked => !_controlUnlocked;
     public bool IsZapret2 => _env.IsZapret2;
 
     public StrategyProfile? SelectedProfile
@@ -430,9 +404,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         if (_config.MinimizeToTray)
         {
-            if (_config.LockOnMinimize)
-                LockControl("окно свёрнуто в трей");
-
             e.Cancel = true;
             Hide();
 
@@ -452,17 +423,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private void MainWindow_StateChanged(object? sender, EventArgs e)
-    {
-        if (WindowState == WindowState.Minimized && _config.LockOnMinimize)
-            LockControl("окно свёрнуто");
-    }
-
     protected override void OnClosed(EventArgs e)
     {
         SaveWindowPlacement();
         _statusTimer.Stop();
-        _autoLockTimer.Stop();
         AppLog.EntryAdded -= OnLogEntry;
         _diagnostics.Dispose();
 
@@ -702,15 +666,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (previousRunning != running)
             HandleStateChange(running, info, previousRunning);
 
-        if (running && !_controlUnlocked)
-            LockHint = "🔒 Управление заблокировано";
-        else if (running && _controlUnlocked)
-            LockHint = "⚠ Управление разблокировано";
-        else if (!IsElevated)
-            LockHint = "Нужны права администратора";
-        else
-            LockHint = "";
-
         UpdateCanExecute();
         UpdateTray(running, info.PidsText);
         CheckScheduledSpeedTests();
@@ -768,7 +723,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateCanExecute()
     {
-        CanToggle = !IsBusy && (!IsBypassRunning || _controlUnlocked);
+        // Стоп должен работать всегда, даже если приложение чем-то занято:
+        // иначе зависший замер запирает кнопку намертво.
+        CanToggle = !IsBusy || IsBypassRunning;
         CanApplyProfile = !IsBusy;
         CanStartProfile = !IsBusy && (!IsBypassRunning || _config.RestartBypassOnProfileChange);
     }
@@ -791,11 +748,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (_trayToggleItem is not null)
         {
             _trayToggleItem.Text = running ? "Остановить обход" : "Включить обход";
-            _trayToggleItem.Enabled = running ? _controlUnlocked : true;
+            _trayToggleItem.Enabled = true;
         }
 
         if (_trayStopItem is not null)
-            _trayStopItem.Enabled = running && _controlUnlocked;
+            _trayStopItem.Enabled = running;
     }
 
     private void Notify(string title, string text, Forms.ToolTipIcon icon)
@@ -811,27 +768,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             // Уведомление не критично.
         }
-    }
-
-    private void AutoLockTick()
-    {
-        if (!_controlUnlocked || !_config.AutoLockControl || _unlockedAt is null)
-            return;
-
-        if (DateTime.Now - _unlockedAt.Value >= TimeSpan.FromMinutes(10))
-            LockControl("автоблокировка через 10 минут");
-    }
-
-    private void LockControl(string reason)
-    {
-        if (!_controlUnlocked)
-            return;
-
-        _controlUnlocked = false;
-        _unlockedAt = null;
-        AppLog.Info("Управление процессами заблокировано: " + reason + ".");
-        UpdateControlState();
-        RefreshStatus();
     }
 
     private async void CheckScheduledSpeedTests()
@@ -872,19 +808,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ElevationText = IsElevated ? "АДМИНИСТРАТОР" : "БЕЗ ПРАВ АДМИНИСТРАТОРА";
         ElevationBrush = IsElevated ? SuccessBrush : YellowBrush;
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.0.0";
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "2.0.1";
         var generation = _env.IsZapret2 ? "ZAPRET 2" : "ZAPRET 1";
         AppVersion = $"v{version} · {generation} · Windows 10";
-    }
-
-    private void UpdateControlState()
-    {
-        ControlStateText = _controlUnlocked
-            ? "РАЗБЛОКИРОВАНО"
-            : "ЗАБЛОКИРОВАНО";
-        ControlStateBrush = _controlUnlocked ? DangerBrush : SuccessBrush;
-        ControlButtonText = _controlUnlocked ? "ЗАБЛОКИРОВАТЬ" : "РАЗБЛОКИРОВАТЬ";
-        OnPropertyChanged(nameof(IsControlLocked));
     }
 
     // ===================== DATA LOADING =====================
@@ -904,9 +830,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ProfilesCountText = $"{_profiles.Count} профилей";
         KnownGoodCountText = $"рабочих: {_profiles.Count(p => p.IsKnownGood)}";
 
-        var selected = _profiles.FirstOrDefault(p => p.Name.Equals(_config.SelectedProfile, StringComparison.OrdinalIgnoreCase))
-                       ?? _profiles.FirstOrDefault(p => p.IsRecommended)
-                       ?? _profiles.FirstOrDefault();
+        // Если сохранённый выбор не входит в список рабочих, а рабочие есть —
+        // берём первый рабочий: иначе приложение снова поднимет «general»,
+        // который стартует, но не пробивает.
+        var stored = _profiles.FirstOrDefault(p => p.Name.Equals(_config.SelectedProfile, StringComparison.OrdinalIgnoreCase));
+        var selected = stored is { IsKnownGood: true }
+            ? stored
+            : _profiles.FirstOrDefault(p => p.IsKnownGood)
+              ?? stored
+              ?? _profiles.FirstOrDefault(p => p.IsRecommended)
+              ?? _profiles.FirstOrDefault();
 
         SelectedProfile = selected;
         UpdatePathStatus();
@@ -984,17 +917,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     // ===================== ACTIONS =====================
     private async Task ToggleBypassAsync()
     {
-        if (IsBusy)
+        // Остановка разрешена даже во время длительной операции: пользователь
+        // всегда должен иметь возможность прекратить обход.
+        if (IsBusy && !IsBypassRunning)
             return;
 
         if (IsBypassRunning)
         {
-            if (!_controlUnlocked)
-            {
-                ShowLockedMessage();
-                return;
-            }
-
             var info = _winws.GetRunningInfo(_env);
             if (info.Pids.Length == 0)
             {
@@ -1078,12 +1007,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-
-            if (!_controlUnlocked)
-            {
-                ShowLockedMessage();
-                return;
-            }
         }
 
         IsBusy = true;
@@ -1115,13 +1038,28 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
     }
 
-    private async Task<OperationResult> StopCurrentBypassAsync()
+    private async Task<OperationResult> StopCurrentBypassAsync(bool confirmExternal = true)
     {
         var info = _winws.GetRunningInfo(_env);
         if (!info.IsRunning)
             return OperationResult.Ok("Процесс уже остановлен.");
 
         var pid = info.ManagedPid ?? info.Pids[0];
+
+        if (info.ManagedPid is null && confirmExternal)
+        {
+            var name = _env.WinwsProcessName + ".exe";
+            var answer = MessageBox.Show(
+                $"Обход запущен не приложением ({name}, PID {pid}).\n\n" +
+                "Остановить его, чтобы продолжить?",
+                "ZAPRET//CTRL",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (answer != MessageBoxResult.Yes)
+                return OperationResult.Fail("Отменено: внешний процесс обхода оставлен работать.");
+        }
+
         var result = info.ManagedPid is not null
             ? await _winws.StopManagedAsync()
             : await _winws.StopExternalAsync(pid);
@@ -1129,22 +1067,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _managedProfileName = null;
         AppLog.Write(result.Message, result.Success ? LogLevel.Success : LogLevel.Error);
         return result;
-    }
-
-    private void ShowLockedMessage()
-    {
-        var result = MessageBox.Show(
-            "Управление процессами заблокировано, чтобы не прервать текущий обход.\n\n" +
-            "Разблокировать управление можно в настройках. Открыть настройки?",
-            "ZAPRET//CTRL",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Information);
-
-        if (result == MessageBoxResult.Yes)
-        {
-            NavList.SelectedIndex = 5;
-            MainTabs.SelectedIndex = 5;
-        }
     }
 
     private void AskRelaunch()
@@ -1160,13 +1082,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             MessageBoxImage.Question);
 
         if (result != MessageBoxResult.Yes)
+        {
+            AppLog.Info("Перезапуск от администратора отменён пользователем.");
             return;
+        }
 
         if (WinwsController.RelaunchElevated())
+        {
+            AppLog.Info("Перезапуск от администратора: запускаем новый экземпляр.");
             ExitApp();
+        }
         else
+        {
+            AppLog.Warn("Перезапуск от администратора не удался (UAC отменён или нет прав).");
             MessageBox.Show("Не удалось перезапустить приложение. Запусти его вручную от имени администратора.",
                 "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async void RunDiagnosticsAsync()
@@ -1452,12 +1383,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async void ToggleBypass_Click(object sender, RoutedEventArgs e)
     {
-        if (_suppressToggleClick)
-        {
-            _suppressToggleClick = false;
-            return;
-        }
-
         await ToggleBypassAsync();
     }
 
@@ -1735,37 +1660,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void RelaunchAdmin_Click(object sender, RoutedEventArgs e) => AskRelaunch();
 
-    private void UnlockControl_Click(object sender, RoutedEventArgs e)
-    {
-        if (_controlUnlocked)
-        {
-            _controlUnlocked = false;
-            _unlockedAt = null;
-            AppLog.Info("Управление процессами снова заблокировано.");
-            UpdateControlState();
-            RefreshStatus();
-            return;
-        }
-
-        var result = MessageBox.Show(
-            "Разблокировать управление процессами?\n\n" +
-            "Это позволит приложению останавливать процесс обхода (winws2.exe). Если обход сейчас запущен, " +
-            "кнопка «Остановить» сможет прервать его.\n\n" +
-            "Разблокировка действует только до закрытия приложения.",
-            "ZAPRET//CTRL",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (result != MessageBoxResult.Yes)
-            return;
-
-        _controlUnlocked = true;
-        _unlockedAt = DateTime.Now;
-        AppLog.Warn("Управление процессами разблокировано на сеанс.");
-        UpdateControlState();
-        RefreshStatus();
-    }
-
     private void AutostartCheck_Click(object sender, RoutedEventArgs e)
     {
         if (_updatingAutostart)
@@ -1960,13 +1854,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return;
         }
 
-        if (!_controlUnlocked)
-        {
-            MessageBox.Show($"{reason} сохранено. Чтобы применить, разблокируй управление и перезапусти обход.",
-                "ZAPRET//CTRL", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
         var answer = MessageBox.Show($"{reason} сохранено.\n\nПерезапустить обход сейчас, чтобы применить настройку?",
             "ZAPRET//CTRL", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes)
@@ -2069,12 +1956,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (!IsElevated)
         {
             AskRelaunch();
-            return;
-        }
-
-        if (IsBypassRunning && !_controlUnlocked)
-        {
-            ShowLockedMessage();
             return;
         }
 
@@ -2369,18 +2250,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         OpenFolder(BackupService.BackupDir);
     }
 
-    private void AutoLockCheck_Click(object sender, RoutedEventArgs e)
-    {
-        _config.AutoLockControl = AutoLockCheck.IsChecked == true;
-        ConfigService.Save(_config);
-    }
-
-    private void LockOnMinimizeCheck_Click(object sender, RoutedEventArgs e)
-    {
-        _config.LockOnMinimize = LockOnMinimizeCheck.IsChecked == true;
-        ConfigService.Save(_config);
-    }
-
     private void NotificationsCheck_Click(object sender, RoutedEventArgs e)
     {
         _config.NotificationsEnabled = NotificationsCheck.IsChecked == true;
@@ -2538,25 +2407,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         {
             MessageBox.Show("Не удалось сохранить файл:\n\n" + ex.Message, "ZAPRET//CTRL",
                 MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    private void StopHold_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _suppressToggleClick = false;
-        if (IsBypassRunning)
-            _toggleHoldStart = DateTime.Now;
-    }
-
-    private void StopHold_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (!IsBypassRunning)
-            return;
-
-        if ((DateTime.Now - _toggleHoldStart).TotalSeconds < 1.2)
-        {
-            _suppressToggleClick = true;
-            LockHint = "Удерживай кнопку 1,2 с для остановки";
         }
     }
 

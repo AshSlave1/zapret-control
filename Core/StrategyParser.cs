@@ -45,8 +45,8 @@ public static class StrategyParser
         }
 
         return result
-            .OrderByDescending(p => p.IsRecommended)
-            .ThenByDescending(p => p.IsKnownGood)
+            .OrderByDescending(p => p.IsKnownGood)
+            .ThenByDescending(p => p.IsRecommended)
             .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
@@ -95,6 +95,12 @@ public static class StrategyParser
 
         var instances = ParseInstances(args, env);
         var name = Path.GetFileNameWithoutExtension(filePath);
+        var isKnownGood = knownGood.Any(k => k.Equals(name, StringComparison.OrdinalIgnoreCase));
+        // Рекомендуем то, что пользователь сам отметил рабочим. Жёсткое «general»
+        // для zapret 2 неверно: это multisplit+seqovl, который TSPU давно
+        // разбирает, — обход стартует, но трафик не пробивает.
+        var recommendedName = knownGood.FirstOrDefault()
+                              ?? (isZapret2 ? "general (ALT)" : "general");
         var profile = new StrategyProfile
         {
             Name = name,
@@ -107,8 +113,8 @@ public static class StrategyParser
             Instances = instances.Instances,
             DesyncSummary = desync.Count > 0 ? string.Join(" + ", desync) : "без desync",
             PortsSummary = string.Join(" · ", ports),
-            IsKnownGood = knownGood.Any(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)),
-            IsRecommended = name.Equals(isZapret2 ? "general" : "general (ALT)", StringComparison.OrdinalIgnoreCase),
+            IsKnownGood = isKnownGood,
+            IsRecommended = name.Equals(recommendedName, StringComparison.OrdinalIgnoreCase),
             Warning = name.Contains("ALT5", StringComparison.OrdinalIgnoreCase) || name.Contains("EXP", StringComparison.OrdinalIgnoreCase)
                 ? "Возможны просадки скорости и ретрансмиссии."
                 : null

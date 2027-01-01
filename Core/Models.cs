@@ -261,8 +261,6 @@ public sealed class AppConfig
     public bool UseWallpaperBackground { get; set; } = true;
     public bool Scanlines { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
-    public bool AutoLockControl { get; set; } = true;
-    public bool LockOnMinimize { get; set; } = true;
     public bool NotificationsEnabled { get; set; } = true;
     public bool ScheduledSpeedTests { get; set; }
     public List<string> FavoriteProfiles { get; set; } = new();

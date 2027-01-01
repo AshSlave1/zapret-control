@@ -264,16 +264,10 @@
 
                                             <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                                                 <Button Content="{Binding ToggleButtonText}" Style="{StaticResource PrimaryButton}"
-                                                        Click="ToggleBypass_Click" MinWidth="190" IsEnabled="{Binding CanToggle}"
-                                                        PreviewMouseLeftButtonDown="StopHold_PreviewMouseLeftButtonDown"
-                                                        PreviewMouseLeftButtonUp="StopHold_PreviewMouseLeftButtonUp" />
+                                                        Click="ToggleBypass_Click" MinWidth="190" IsEnabled="{Binding CanToggle}" />
                                                 <Button Content="СМЕНИТЬ СТРАТЕГИЮ" Style="{StaticResource GhostButton}"
                                                         Click="GoStrategies_Click" Margin="10,0,0,0" />
                                             </StackPanel>
-
-                                            <TextBlock Text="{Binding LockHint}" Style="{StaticResource SmallText}" Margin="0,10,0,0"
-                                                       TextWrapping="Wrap" MaxWidth="560" HorizontalAlignment="Left"
-                                                       Visibility="{Binding LockHint, Converter={StaticResource TextToVis}}" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="1" Width="255" Margin="24,0,0,0">
@@ -802,37 +796,18 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Border Style="{StaticResource Card}" Margin="0,0,6,0">
-                                        <StackPanel>
-                                            <TextBlock Text="ПРАВА" Style="{StaticResource MonoLabel}" />
-                                            <TextBlock Text="{Binding ElevationText}" Style="{StaticResource H3}" Margin="0,4,0,0"
-                                                       Foreground="{Binding ElevationBrush}" />
-                                            <TextBlock Text="Нужны для запуска winws2.exe (или winws.exe для zapret 1)."
-                                                       Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                                            <Button Content="ПЕРЕЗАПУСТИТЬ ОТ АДМИНИСТРАТОРА" Style="{StaticResource GhostButton}"
-                                                    Click="RelaunchAdmin_Click" Margin="0,10,0,0"
-                                                    Visibility="{Binding IsElevated, Converter={StaticResource InverseBoolToVis}}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="6,0,0,0">
-                                        <StackPanel>
-                                            <TextBlock Text="УПРАВЛЕНИЕ ПРОЦЕССАМИ" Style="{StaticResource MonoLabel}" />
-                                            <TextBlock Text="{Binding ControlStateText}" Style="{StaticResource H3}" Margin="0,4,0,0"
-                                                       Foreground="{Binding ControlStateBrush}" />
-                                            <TextBlock Text="До закрытия приложения или автоблокировки."
-                                                       Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                                            <Button Content="{Binding ControlButtonText}" Style="{StaticResource DangerButton}"
-                                                    Click="UnlockControl_Click" Margin="0,10,0,0" />
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
+                                <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="ПРАВА" Style="{StaticResource MonoLabel}" />
+                                        <TextBlock Text="{Binding ElevationText}" Style="{StaticResource H3}" Margin="0,4,0,0"
+                                                   Foreground="{Binding ElevationBrush}" />
+                                        <TextBlock Text="Нужны для запуска winws2.exe (или winws.exe для zapret 1)."
+                                                   Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                        <Button Content="ПЕРЕЗАПУСТИТЬ ОТ АДМИНИСТРАТОРА" Style="{StaticResource GhostButton}"
+                                                Click="RelaunchAdmin_Click" Margin="0,10,0,0"
+                                                Visibility="{Binding IsElevated, Converter={StaticResource InverseBoolToVis}}" />
+                                    </StackPanel>
+                                </Border>
 
                                 <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                                     <StackPanel>
@@ -842,10 +817,6 @@
                                                   ToolTip="Задача Планировщика Windows с правами администратора" />
                                         <CheckBox x:Name="TrayCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
                                                   Click="TrayCheck_Click" Content="Сворачивать в трей при закрытии окна" />
-                                        <CheckBox x:Name="AutoLockCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
-                                                  Click="AutoLockCheck_Click" Content="Автоблокировать управление через 10 минут" />
-                                        <CheckBox x:Name="LockOnMinimizeCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
-                                                  Click="LockOnMinimizeCheck_Click" Content="Блокировать при сворачивании" />
                                         <CheckBox x:Name="NotificationsCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"
                                                   Click="NotificationsCheck_Click" Content="Уведомления в трее" />
                                         <CheckBox x:Name="ScheduledTestsCheck" Style="{StaticResource CheckBoxStyle}" Margin="0,10,0,0"

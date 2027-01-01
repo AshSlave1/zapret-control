@@ -502,22 +502,68 @@ public sealed class DiagnosticsService : IDisposable
         };
     }
 
+    /// <summary>
+    /// Сколько замеру отведено всего. HttpCompletionOption.ResponseHeadersRead
+    /// ограничивает только получение заголовков, поэтому чтение тела нужно
+    /// обрывать самим — иначе интерфейс остаётся в состоянии «занято» навсегда.
+    /// </summary>
+    private static readonly TimeSpan MeasureBudget = TimeSpan.FromSeconds(25);
+
+    private static async Task<int> ReadChunkAsync(
+        Stream stream,
+        byte[] buffer,
+        int count,
+        CancellationToken cancellationToken)
+    {
+        // Отмена токена не всегда прерывает чтение из сокета — поэтому
+        // ограничиваем каждое чтение отдельным таймаутом.
+        return await stream.ReadAsync(buffer.AsMemory(0, count), cancellationToken)
+            .AsTask()
+            .WaitAsync(TimeSpan.FromSeconds(4), CancellationToken.None);
+    }
+
     public async Task<SpeedSample> MeasureSpeedAsync(CancellationToken cancellationToken = default)
     {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(MeasureBudget);
+
         var cloudflareTask = MeasureDownloadAsync(
             "https://speed.cloudflare.com/__down?bytes=4000000",
             4_000_000,
-            cancellationToken);
+            cts.Token);
 
-        var youtubeTask = MeasureYouTubeCdnAsync(cancellationToken);
+        var youtubeTask = MeasureYouTubeCdnAsync(cts.Token);
 
-        await Task.WhenAll(cloudflareTask, youtubeTask);
+        var all = Task.WhenAll(cloudflareTask, youtubeTask);
+
+        // Страховка на случай, если сокет не отзовётся даже на отмену токена:
+        // замер обязан завершиться, иначе вызывающий код не выйдет из finally.
+        _ = all.ContinueWith(
+            t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
+
+        try
+        {
+            await all.WaitAsync(MeasureBudget + TimeSpan.FromSeconds(5), CancellationToken.None);
+        }
+        catch (TimeoutException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            // Частичный результат лучше, чем исключение наружу.
+        }
 
         return new SpeedSample
         {
             Time = DateTime.Now,
-            CloudflareMbps = cloudflareTask.Result,
-            YouTubeMbps = youtubeTask.Result
+            CloudflareMbps = cloudflareTask.Status == TaskStatus.RanToCompletion ? cloudflareTask.Result : 0,
+            YouTubeMbps = youtubeTask.Status == TaskStatus.RanToCompletion ? youtubeTask.Result : 0
         };
     }
 
@@ -553,7 +599,7 @@ public sealed class DiagnosticsService : IDisposable
 
                 while (total < targetBytes && sw.Elapsed < timeLimit)
                 {
-                    var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken);
+                    var read = await ReadChunkAsync(stream, buffer, buffer.Length, cancellationToken);
                     if (read <= 0)
                         break;
                     total += read;
@@ -704,9 +750,10 @@ public sealed class DiagnosticsService : IDisposable
             var buffer = new byte[64 * 1024];
             var total = 0;
 
-            while (total < maxBytes)
+            while (total < maxBytes && sw.Elapsed < MeasureBudget)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxBytes - total)), cancellationToken);
+                var read = await ReadChunkAsync(
+                    stream, buffer, Math.Min(buffer.Length, maxBytes - total), cancellationToken);
                 if (read <= 0)
                     break;
                 total += read;
